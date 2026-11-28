@@ -10,14 +10,96 @@ import { ShadowBanner } from "../components/ShadowBanner";
 import { PageHeader } from "../components/shared/PageHeader";
 import { useTheme } from "../theme/useTheme";
 
-const STRATEGY_COLORS: Record<string, { bg: string; fg: string }> = {
-  SELF_USE: { bg: "rgba(45, 212, 191, 0.18)", fg: "#5eead4" },
-  CHARGE_FIRST: { bg: "rgba(245, 185, 66, 0.2)", fg: "#fcd34d" },
-  TARGET_SOC: { bg: "rgba(167, 139, 250, 0.2)", fg: "#c4b5fd" },
-  MAINTENANCE: { bg: "rgba(96, 165, 250, 0.2)", fg: "#93c5fd" },
-  NATIVE_INVERTER: { bg: "rgba(100, 116, 139, 0.22)", fg: "#cbd5e1" },
-  SAFE_MODE: { bg: "rgba(245, 158, 11, 0.22)", fg: "#fde68a" },
+const STRATEGY_COLORS: Record<string, { bg: string; fg: string; ring: string }> = {
+  SELF_USE: { bg: "rgba(16, 185, 129, 0.16)", fg: "#34d399", ring: "#10b981" },
+  CHARGE_FIRST: { bg: "rgba(168, 85, 247, 0.18)", fg: "#c084fc", ring: "#a855f7" },
+  TARGET_SOC: { bg: "rgba(6, 182, 212, 0.18)", fg: "#22d3ee", ring: "#06b6d4" },
+  MAINTENANCE: { bg: "rgba(245, 158, 11, 0.18)", fg: "#fbbf24", ring: "#f59e0b" },
+  NATIVE_INVERTER: { bg: "rgba(100, 116, 139, 0.2)", fg: "#cbd5e1", ring: "#94a3b8" },
+  SAFE_MODE: { bg: "rgba(239, 68, 68, 0.18)", fg: "#f87171", ring: "#ef4444" },
 };
+
+interface CompactInterval {
+  id: string;
+  strategy: string;
+  started_at: string;
+  ended_at: string;
+  duration_s: number;
+  decision_count: number;
+  absorbedCount: number;
+}
+
+function fmtDurHm(seconds: number): string {
+  const mins = Math.max(1, Math.round(seconds / 60));
+  if (mins < 60) return `${mins} min`;
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return m > 0 ? `${h}h ${m}m` : `${h}h`;
+}
+
+function fmtClockHm(iso: string): string {
+  try {
+    return new Date(iso).toLocaleTimeString("it-IT", {
+      timeZone: "Europe/Rome",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return "--:--";
+  }
+}
+
+function compactStrategyIntervals(raw: any[], compact: boolean): CompactInterval[] {
+  if (!raw.length) return [];
+  const base: CompactInterval[] = raw.map((iv, idx) => ({
+    id: String(iv.id ?? idx),
+    strategy: String(iv.strategy ?? "NATIVE_INVERTER"),
+    started_at: String(iv.started_at ?? ""),
+    ended_at: String(iv.ended_at ?? ""),
+    duration_s: Number(iv.duration_s ?? 0),
+    decision_count: Number(iv.decision_count ?? 0),
+    absorbedCount: 0,
+  }));
+  if (!compact) return base;
+
+  // 1. Merge consecutive intervals with the same strategy
+  const mergeSame = (list: CompactInterval[]): CompactInterval[] => {
+    const out: CompactInterval[] = [];
+    for (const item of list) {
+      const prev = out[out.length - 1];
+      if (prev && prev.strategy === item.strategy) {
+        prev.ended_at = item.ended_at || prev.ended_at;
+        prev.duration_s += item.duration_s;
+        prev.decision_count += item.decision_count;
+        prev.absorbedCount += item.absorbedCount + 1;
+      } else {
+        out.push({ ...item });
+      }
+    }
+    return out;
+  };
+
+  let merged = mergeSame(base);
+  // 2. Absorb short transient blips (< 120s) into neighbors when surrounded by longer spans
+  if (merged.length > 2) {
+    const filtered: CompactInterval[] = [];
+    for (let i = 0; i < merged.length; i++) {
+      const cur = merged[i];
+      const isShort = cur.duration_s < 120;
+      if (isShort && filtered.length > 0 && i < merged.length - 1) {
+        const prev = filtered[filtered.length - 1];
+        prev.ended_at = cur.ended_at || prev.ended_at;
+        prev.duration_s += cur.duration_s;
+        prev.decision_count += cur.decision_count;
+        prev.absorbedCount += 1 + cur.absorbedCount;
+      } else {
+        filtered.push(cur);
+      }
+    }
+    merged = mergeSame(filtered);
+  }
+  return merged;
+}
 
 export function DecisionsPage() {
   const { chartPalette } = useTheme();
@@ -25,6 +107,7 @@ export function DecisionsPage() {
   const [range, setRange] = useState<TimeRange>("today");
   const [strategyFilter, setStrategyFilter] = useState<string>("");
   const [safetyOnly, setSafetyOnly] = useState(false);
+  const [compactTimeline, setCompactTimeline] = useState(true);
   const [selectedId, setSelectedId] = useState<string | null>(() => searchParams.get("id"));
 
   const decQuery = useQuery({
@@ -52,6 +135,10 @@ export function DecisionsPage() {
 
   const decisions: any[] = [...(decQuery.data?.decisions ?? [])].reverse();
   const intervals: any[] = decQuery.data?.intervals ?? [];
+  const timelineSteps = useMemo(
+    () => compactStrategyIntervals(intervals, compactTimeline),
+    [intervals, compactTimeline],
+  );
   const events: any[] = evQuery.data?.events ?? [];
 
   const chartOption: EChartsOption = useMemo(() => {
@@ -134,32 +221,98 @@ export function DecisionsPage() {
 
       <section className="card">
         <div className="card-header">
-          <h2 className="card-title">Timeline Strategie</h2>
-          <span className="card-sub">{intervals.length} intervalli · {decQuery.data?.total ?? 0} decisioni</span>
+          <div>
+            <h2 className="card-title">Timeline Strategie</h2>
+            <p className="card-sub">
+              {timelineSteps.length} fasi principali ({intervals.length} intervalli grezzi) · {decQuery.data?.total ?? 0} decisioni
+            </p>
+          </div>
+          {intervals.length > 0 && (
+            <button
+              type="button"
+              className="btn"
+              style={{ fontSize: 11.5, padding: "5px 10px" }}
+              onClick={() => setCompactTimeline((v) => !v)}
+            >
+              {compactTimeline ? `Mostra tutti (${intervals.length})` : "Compatta micro-transizioni"}
+            </button>
+          )}
         </div>
-        {intervals.length === 0 ? (
+        {timelineSteps.length === 0 ? (
           <p className="card-sub">Nessun intervallo registrato nella finestra selezionata.</p>
         ) : (
-          <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
-            {intervals.map((iv) => {
-              const col = STRATEGY_COLORS[iv.strategy] ?? STRATEGY_COLORS.NATIVE_INVERTER;
-              return (
-                <div
-                  key={iv.id}
-                  style={{
-                    background: col.bg,
-                    color: col.fg,
-                    padding: "8px 12px",
-                    borderRadius: 8,
-                    fontSize: 12,
-                    fontWeight: 650,
-                    flexGrow: Math.max(1, iv.decision_count),
-                  }}
-                >
-                  {strategyLabel(iv.strategy)} · {Math.max(1, Math.round(iv.duration_s / 60))} min
-                </div>
-              );
-            })}
+          <div className="st-timeline-scroll" role="list" aria-label="Timeline strategie EMS">
+            <div className="st-timeline-track">
+              {timelineSteps.map((iv, idx) => {
+                const col = STRATEGY_COLORS[iv.strategy] ?? STRATEGY_COLORS.NATIVE_INVERTER;
+                const isTop = idx % 2 === 1;
+                const isLast = idx === timelineSteps.length - 1;
+                const startHm = fmtClockHm(iv.started_at);
+                const endHm = fmtClockHm(iv.ended_at);
+                return (
+                  <div
+                    key={`${iv.id}-${idx}`}
+                    className={`st-node ${isTop ? "st-node-top" : "st-node-bottom"} ${isLast ? "st-node-active" : ""}`}
+                    role="listitem"
+                    style={{ ["--st-color" as string]: col.ring, ["--st-fg" as string]: col.fg }}
+                  >
+                    <div className="st-slot st-slot-top">
+                      {isTop && (
+                        <div className="st-card">
+                          <div className="st-time mono">{startHm}</div>
+                          <div className="st-title">{strategyLabel(iv.strategy)}</div>
+                          <div className="st-meta">
+                            <span>{fmtDurHm(iv.duration_s)}</span>
+                            <span>·</span>
+                            <span className="mono">{startHm}–{isLast ? "ora" : endHm}</span>
+                          </div>
+                          <div className="st-sub">
+                            {iv.decision_count.toLocaleString("it-IT")} decisioni
+                            {iv.absorbedCount > 0 ? ` · ${iv.absorbedCount} brevi transizioni` : ""}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="st-rail-cell">
+                      <span
+                        className="st-rail-seg st-rail-left"
+                        style={{
+                          background: idx === 0
+                            ? "rgba(148, 163, 184, 0.25)"
+                            : (STRATEGY_COLORS[timelineSteps[idx - 1].strategy] ?? STRATEGY_COLORS.NATIVE_INVERTER).ring,
+                        }}
+                      />
+                      <span className={`st-dot ${isLast ? "st-dot-pulse" : ""}`} />
+                      <span
+                        className="st-rail-seg st-rail-right"
+                        style={{
+                          background: isLast ? "rgba(148, 163, 184, 0.22)" : col.ring,
+                        }}
+                      />
+                    </div>
+
+                    <div className="st-slot st-slot-bottom">
+                      {!isTop && (
+                        <div className="st-card">
+                          <div className="st-time mono">{startHm}</div>
+                          <div className="st-title">{strategyLabel(iv.strategy)}</div>
+                          <div className="st-meta">
+                            <span>{fmtDurHm(iv.duration_s)}</span>
+                            <span>·</span>
+                            <span className="mono">{startHm}–{isLast ? "ora" : endHm}</span>
+                          </div>
+                          <div className="st-sub">
+                            {iv.decision_count.toLocaleString("it-IT")} decisioni
+                            {iv.absorbedCount > 0 ? ` · ${iv.absorbedCount} brevi transizioni` : ""}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
       </section>

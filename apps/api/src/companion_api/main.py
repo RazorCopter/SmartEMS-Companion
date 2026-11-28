@@ -61,12 +61,14 @@ from . import __version__
 from .config import ApiSettings
 from .pdf_export import build_simple_pdf
 from .queries import (
+    DEFAULT_MPPT_PV_CORRECTION_PCT,
     power_balance_hour,
     get_live_payload,
     get_system_resources,
     get_system_status,
     is_legacy_stride_gap,
     load_companion_settings,
+    set_mppt_pv_correction_pct,
     query_analytics_report,
     query_battery_summary,
     query_comparison_summary,
@@ -147,6 +149,7 @@ class SettingsPatchRequest(BaseModel):
     theme: str | None = None
     units_power: str | None = None
     sem_concordance_watt_threshold: float | None = Field(default=None, ge=10.0, le=2000.0)
+    mppt_pv_correction_pct: float | None = Field(default=None, ge=-30.0, le=15.0)
     retention_raw_mqtt_days: int | None = Field(default=None, ge=1, le=3650)
     retention_telemetry_days: int | None = Field(default=None, ge=1, le=3650)
     retention_agg_1m_days: int | None = Field(default=None, ge=7, le=3650)
@@ -821,6 +824,9 @@ async def get_settings(
             "sem_concordance_watt_threshold": runtime.get("sem_concordance_watt_threshold", {}).get(
                 "value", cfg.sem_concordance_watt_threshold
             ),
+            "mppt_pv_correction_pct": runtime.get("mppt_pv_correction_pct", {}).get(
+                "value", DEFAULT_MPPT_PV_CORRECTION_PCT
+            ),
         },
         "retention": {
             "raw_mqtt_days": runtime.get("retention_raw_mqtt_days", {}).get("value", cfg.retention_raw_mqtt_days),
@@ -882,6 +888,8 @@ async def patch_settings(
         )
         await db.execute(stmt)
     await db.commit()
+    if "mppt_pv_correction_pct" in updates:
+        set_mppt_pv_correction_pct(float(updates["mppt_pv_correction_pct"]))
     return {"updated": list(updates.keys())}
 
 

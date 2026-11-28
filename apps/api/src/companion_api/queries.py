@@ -39,15 +39,38 @@ from energy_domain.sem_compare import ComparisonPoint
 _API_RESOURCE_SAMPLER = ProcessResourceSampler("/")
 _DB_FOOTPRINT_CACHE: dict[str, Any] = {"ts": 0.0, "data": None}
 
-# Empirical DC MPPT Hall-sensor over-read correction for Afore AF5K-SL (-9% in 700-2500 W band).
+# Empirical DC MPPT Hall-sensor over-read correction for Afore AF5K-SL (default -9% -> factor 0.91).
+# Configurable at runtime via CompanionSetting("mppt_pv_correction_pct") in Settings UI.
 # Raw Modbus readings remain untouched in TimescaleDB and diagnostic power-balance CSV exports.
-MPPT_PV_CALIBRATION_FACTOR = 0.91
+DEFAULT_MPPT_PV_CORRECTION_PCT = -9.0
+_MPPT_CAL_CACHE: dict[str, float] = {"ts": 0.0, "factor": 1.0 + DEFAULT_MPPT_PV_CORRECTION_PCT / 100.0}
+
+
+def set_mppt_pv_correction_pct(pct: float) -> float:
+    clamped = max(-30.0, min(15.0, float(pct)))
+    factor = max(0.5, min(1.2, 1.0 + clamped / 100.0))
+    _MPPT_CAL_CACHE["factor"] = factor
+    _MPPT_CAL_CACHE["ts"] = time.monotonic()
+    return factor
+
+
+async def refresh_mppt_calibration(session: AsyncSession) -> float:
+    now_mono = time.monotonic()
+    if now_mono - _MPPT_CAL_CACHE["ts"] < 5.0:
+        return _MPPT_CAL_CACHE["factor"]
+    row = await session.get(CompanionSetting, "mppt_pv_correction_pct")
+    pct = DEFAULT_MPPT_PV_CORRECTION_PCT
+    if row is not None and isinstance(row.value_json, dict):
+        raw_val = row.value_json.get("value")
+        if isinstance(raw_val, (int, float)):
+            pct = float(raw_val)
+    return set_mppt_pv_correction_pct(pct)
 
 
 def _calibrate_pv(value: float | None, decimals: int = 1) -> float | None:
     if value is None:
         return None
-    scaled = float(value) * MPPT_PV_CALIBRATION_FACTOR
+    scaled = float(value) * _MPPT_CAL_CACHE["factor"]
     return round(scaled, decimals) if decimals >= 0 else scaled
 
 
@@ -369,13 +392,14 @@ async def query_energy_kpi(
 
     valid_s = float(row.valid_seconds or 0.0)
     gap_s = float(row.gap_seconds or 0.0)
-    pv_wh = float(row.pv_wh) * MPPT_PV_CALIBRATION_FACTOR if row.pv_wh is not None else None
+    cal_factor = await refresh_mppt_calibration(session)
+    pv_wh = float(row.pv_wh) * cal_factor if row.pv_wh is not None else None
     load_wh = float(row.load_wh) if row.load_wh is not None else None
     imp_wh = float(row.grid_import_wh) if row.grid_import_wh is not None else None
     exp_wh = float(row.grid_export_wh) if row.grid_export_wh is not None else None
     chg_wh = float(row.battery_charge_wh) if row.battery_charge_wh is not None else None
     dis_wh = float(row.battery_discharge_wh) if row.battery_discharge_wh is not None else None
-    raw_sc_wh = float(row.self_consumed_pv_wh) * MPPT_PV_CALIBRATION_FACTOR if row.self_consumed_pv_wh is not None else None
+    raw_sc_wh = float(row.self_consumed_pv_wh) * cal_factor if row.self_consumed_pv_wh is not None else None
     sc_wh = min(raw_sc_wh, pv_wh) if (raw_sc_wh is not None and pv_wh is not None) else raw_sc_wh
 
     losses_wh: float | None = None
@@ -719,6 +743,7 @@ async def get_live_payload(
     tz_name: str = "Europe/Rome",
     battery_capacity_wh: float = 10240.0,
 ) -> dict[str, Any]:
+    await refresh_mppt_calibration(session)
     now = datetime.now(timezone.utc)
     meter = await house_meter_samples(session, now - timedelta(seconds=HOUSE_METER_MAX_AGE_S), now)
     tel_row = (
@@ -822,6 +847,7 @@ async def query_history(
     end: datetime,
     bucket: str,
 ) -> dict[str, Any]:
+    await refresh_mppt_calibration(session)
     bucket_delta = {
         "1m": timedelta(minutes=1),
         "5m": timedelta(minutes=5),

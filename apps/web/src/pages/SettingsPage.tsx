@@ -21,6 +21,7 @@ export function SettingsPage({ user }: Props) {
   });
 
   const [thresholdW, setThresholdW] = useState(100);
+  const [mpptCorrectionPct, setMpptCorrectionPct] = useState(-9);
   const [timezone, setTimezone] = useState("Europe/Rome");
   const [unitsPower, setUnitsPower] = useState("kW");
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -29,6 +30,7 @@ export function SettingsPage({ user }: Props) {
   useEffect(() => {
     if (data?.companion) {
       setThresholdW(Number(data.companion.sem_concordance_watt_threshold ?? 100));
+      setMpptCorrectionPct(Number(data.companion.mppt_pv_correction_pct ?? -9));
       setTimezone(String(data.companion.timezone ?? "Europe/Rome"));
       setUnitsPower(String(data.companion.units_power ?? "kW"));
     }
@@ -39,6 +41,8 @@ export function SettingsPage({ user }: Props) {
       apiFetch("/api/v1/settings", { method: "PATCH", body: JSON.stringify(payload) }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["settings"] });
+      qc.invalidateQueries({ queryKey: ["live"] });
+      qc.invalidateQueries({ queryKey: ["history-live-compact"] });
       setFeedback("Impostazioni Companion salvate.");
     },
     onError: (err) => {
@@ -65,6 +69,7 @@ export function SettingsPage({ user }: Props) {
     setFeedback(null);
     saveMutation.mutate({
       sem_concordance_watt_threshold: thresholdW,
+      mppt_pv_correction_pct: mpptCorrectionPct,
       timezone,
       units_power: unitsPower,
       theme: resolvedScheme,
@@ -159,6 +164,25 @@ export function SettingsPage({ user }: Props) {
                   max={2000}
                   value={thresholdW}
                   onChange={(e) => setThresholdW(Number(e.target.value))}
+                  disabled={!isAdmin}
+                />
+              </label>
+
+              <label style={{ display: "grid", gap: 5, fontSize: 12.5, color: "var(--text-secondary)" }}>
+                <span>
+                  Correzione sensori DC MPPT (%)
+                  <span style={{ marginLeft: 6, fontSize: 11, color: "var(--text-muted)" }}>
+                    (es. -9% = ×0,91 · 0% = grezzo)
+                  </span>
+                </span>
+                <input
+                  type="number"
+                  className="input-field"
+                  min={-30}
+                  max={15}
+                  step={0.5}
+                  value={mpptCorrectionPct}
+                  onChange={(e) => setMpptCorrectionPct(Number(e.target.value))}
                   disabled={!isAdmin}
                 />
               </label>

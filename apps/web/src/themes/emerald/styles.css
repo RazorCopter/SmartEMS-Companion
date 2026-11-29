@@ -2028,30 +2028,34 @@
     display: none;
   }
 
-  .em-dashboard > .em-kpi-row-secondary {
+  .em-dashboard .em-kpi-stack {
+    display: contents;
+  }
+
+  .em-dashboard .em-kpi-row-secondary {
     grid-column: 2 / -1;
     grid-row: 4;
     align-items: stretch;
   }
 
-  .em-dashboard > .em-kpi-row-secondary .em-kpi-spark-card,
-  .em-bottom-left-col > .em-kpi-row-hero .em-kpi-panel {
-    padding: 14px 16px;
+  .em-dashboard .em-kpi-row-secondary .em-kpi-spark-card,
+  .em-dashboard .em-kpi-row-hero .em-kpi-panel {
+    padding: 16px 18px;
   }
 
-  .em-dashboard > .em-kpi-row-secondary .em-spark-label {
-    font-size: 12px;
-    gap: 4px;
+  .em-dashboard .em-kpi-row-secondary .em-spark-label {
+    font-size: 12.5px;
+    gap: 5px;
     white-space: nowrap;
   }
 
-  .em-dashboard > .em-kpi-row-secondary .em-prov-tag {
-    font-size: 10.5px;
-    padding: 1px 6px;
+  .em-dashboard .em-kpi-row-secondary .em-prov-tag {
+    font-size: 11px;
+    padding: 2px 7px;
   }
 
-  .em-dashboard > .em-kpi-row-secondary .em-spark-val {
-    font-size: 17.5px;
+  .em-dashboard .em-kpi-row-secondary .em-spark-val {
+    font-size: 19px;
     line-height: 1.25;
   }
 
@@ -2086,7 +2090,7 @@
     grid-row: 3;
   }
 
-  .em-bottom-left-col > .em-kpi-row-hero {
+  .em-dashboard .em-kpi-row-hero {
     grid-column: 1;
     grid-row: 4;
     align-items: stretch;

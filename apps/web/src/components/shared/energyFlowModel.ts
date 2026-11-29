@@ -83,7 +83,7 @@ export function buildEnergyFlowModel(
     grid == null ? "Non disp." : gridImport ? "→ Prelievo" : gridExport ? "← Immissione" : "In equilibrio";
   const loadDirLabel = load == null ? "Non disp." : loadActive ? "← Consumo" : "Standby";
   const battDirLabel =
-    batt == null ? "Non disp." : battCharge ? "↑ In carica" : battDischarge ? "↓ In scarica" : "Inattiva";
+    batt == null ? "Non disp." : battCharge ? "↑ In carica" : battDischarge ? "↓ In scarica" : "In standby";
 
   const invStatusLabel = !telemetry
     ? "In attesa"

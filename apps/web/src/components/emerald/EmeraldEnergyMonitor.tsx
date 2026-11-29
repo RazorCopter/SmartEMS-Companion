@@ -47,20 +47,20 @@ function shortBattState(batt: number | null, chg: boolean, dis: boolean): { text
   if (batt == null) return { text: "Non disp.", color: "var(--text-muted)" };
   if (chg) return { text: "↑ In carica", color: "var(--battery-color)" };
   if (dis) return { text: "↓ In scarica", color: "var(--drain-crimson)" };
-  return { text: "Inattiva", color: "var(--text-muted)" };
+  return { text: "In standby", color: "var(--text-muted)" };
 }
 
-function formatSplitPower(val: number | null, signed = false): { num: string; unit: string } {
-  const txt = signed && val != null && Math.abs(val) >= 1000
-    ? `${val >= 0 ? "+" : "-"}${(Math.abs(val) / 1000).toFixed(2)} kW`
-    : signed && val != null
-    ? `${val >= 0 ? "+" : "-"}${Math.round(Math.abs(val))} W`
-    : fmtAbsKw(val);
-
-  if (txt === "Non disponibile") return { num: "N/D", unit: "" };
-  const idx = txt.lastIndexOf(" ");
-  if (idx === -1) return { num: txt, unit: "" };
-  return { num: txt.slice(0, idx), unit: txt.slice(idx + 1) };
+function formatSplitPower(val: number | null, deadband = 0): { num: string; unit: string } {
+  if (val == null || !Number.isFinite(val)) return { num: "N/D", unit: "" };
+  const abs = Math.abs(val);
+  if (deadband > 0 && abs <= deadband) return { num: "0", unit: "W" };
+  if (abs >= 1000) {
+    return {
+      num: new Intl.NumberFormat("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(abs / 1000),
+      unit: "kW",
+    };
+  }
+  return { num: String(Math.round(abs)), unit: "W" };
 }
 
 function QualityMicroGlyph({ cx, cy, kind }: { cx: number; cy: number; kind: QualityKind }) {
@@ -553,7 +553,7 @@ export function EmeraldEnergyMonitor({
   safetyMinW,
   safetyMaxW,
   selfConsumptionPct,
-  deadbandW = 20,
+  deadbandW = 35,
 }: Props) {
   const [selectedNode, setSelectedNode] = useState<NodeId | null>(null);
 
@@ -575,8 +575,8 @@ export function EmeraldEnergyMonitor({
     Math.abs(flow.pv ?? 0) + Math.abs(flow.load ?? 0) + Math.abs(flow.batt ?? 0) + Math.abs(flow.grid ?? 0);
   const jarvisIntensity = Math.min(1, 0.48 + (totalFlowW / 4500) * 0.52);
 
-  // Source-colored flows & dynamic House aura (use >= 30 W deadband so minor BMS standby doesn't tint 100% solar)
-  const sourceDeadband = Math.max(30, deadbandW);
+  // Source-colored flows & dynamic node auras aligned to display deadband (35 W filters BMS/grid micro-jitter)
+  const sourceDeadband = deadbandW;
   const pvSupply = !flow.isStale && (flow.pv ?? 0) > sourceDeadband ? (flow.pv ?? 0) : 0;
   const battSupply = !flow.isStale && (flow.batt ?? 0) < -sourceDeadband ? Math.abs(flow.batt ?? 0) : 0;
   const gridSupply = !flow.isStale && (flow.grid ?? 0) > sourceDeadband ? (flow.grid ?? 0) : 0;
@@ -637,10 +637,10 @@ export function EmeraldEnergyMonitor({
     }
   };
 
-  const pvSplit = formatSplitPower(flow.pv, false);
-  const gridSplit = formatSplitPower(flow.grid, false);
-  const homeSplit = formatSplitPower(flow.load, false);
-  const battSplit = formatSplitPower(flow.batt, false);
+  const pvSplit = formatSplitPower(flow.pv, deadbandW);
+  const gridSplit = formatSplitPower(flow.grid, deadbandW);
+  const homeSplit = formatSplitPower(flow.load, deadbandW);
+  const battSplit = formatSplitPower(flow.batt, deadbandW);
   const gridState = shortGridState(flow.grid, flow.gridImport, flow.gridExport);
   const battState = shortBattState(flow.batt, flow.battCharge, flow.battDischarge);
 

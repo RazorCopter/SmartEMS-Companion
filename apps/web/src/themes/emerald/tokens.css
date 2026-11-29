@@ -31,6 +31,7 @@
   --safety-soft: rgba(255, 159, 28, 0.14);
   --fault-red: #ff3b5c;
   --fault-soft: rgba(255, 59, 92, 0.14);
+  --drain-crimson: #d94662;
   --missing-grey: #5a6a7e;
   --missing-soft: rgba(90, 106, 126, 0.18);
   --shadow-blue: #38bdf8;
@@ -75,6 +76,7 @@
   --safety-soft: rgba(194, 65, 12, 0.12);
   --fault-red: #dc2626;
   --fault-soft: rgba(220, 38, 38, 0.12);
+  --drain-crimson: #9f1239;
   --missing-grey: #64748b;
   --missing-soft: rgba(100, 116, 139, 0.14);
   --shadow-blue: #0284c7;

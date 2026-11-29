@@ -31,11 +31,11 @@ function shortPvState(pv: number | null, active: boolean): string {
   return active ? "Produzione" : "Inattivo";
 }
 
-function shortGridState(grid: number | null, imp: boolean, exp: boolean): string {
-  if (grid == null) return "Non disp.";
-  if (imp) return "Prelievo";
-  if (exp) return "Immissione";
-  return "Equilibrio";
+function shortGridState(grid: number | null, imp: boolean, exp: boolean): { text: string; color: string } {
+  if (grid == null) return { text: "Non disp.", color: "var(--text-muted)" };
+  if (exp) return { text: "↑ Immissione", color: "var(--battery-color)" };
+  if (imp) return { text: "↓ Prelievo", color: "var(--drain-crimson)" };
+  return { text: "Equilibrio", color: "var(--text-muted)" };
 }
 
 function shortHomeState(load: number | null, active: boolean): string {
@@ -43,11 +43,11 @@ function shortHomeState(load: number | null, active: boolean): string {
   return active ? "Consumo" : "Standby";
 }
 
-function shortBattState(batt: number | null, chg: boolean, dis: boolean): string {
-  if (batt == null) return "Non disp.";
-  if (chg) return "In carica";
-  if (dis) return "In scarica";
-  return "Inattiva";
+function shortBattState(batt: number | null, chg: boolean, dis: boolean): { text: string; color: string } {
+  if (batt == null) return { text: "Non disp.", color: "var(--text-muted)" };
+  if (chg) return { text: "↑ In carica", color: "var(--battery-color)" };
+  if (dis) return { text: "↓ In scarica", color: "var(--drain-crimson)" };
+  return { text: "Inattiva", color: "var(--text-muted)" };
 }
 
 function formatSplitPower(val: number | null, signed = false): { num: string; unit: string } {
@@ -638,9 +638,11 @@ export function EmeraldEnergyMonitor({
   };
 
   const pvSplit = formatSplitPower(flow.pv, false);
-  const gridSplit = formatSplitPower(flow.grid, true);
+  const gridSplit = formatSplitPower(flow.grid, false);
   const homeSplit = formatSplitPower(flow.load, false);
-  const battSplit = formatSplitPower(flow.batt, true);
+  const battSplit = formatSplitPower(flow.batt, false);
+  const gridState = shortGridState(flow.grid, flow.gridImport, flow.gridExport);
+  const battState = shortBattState(flow.batt, flow.battCharge, flow.battDischarge);
 
   const socClamped = flow.soc != null && Number.isFinite(flow.soc) ? Math.max(0, Math.min(100, flow.soc)) : 0;
   const battRingR = 39;
@@ -816,10 +818,10 @@ export function EmeraldEnergyMonitor({
             <text x="380" y="45" fill="var(--text-secondary)" fontSize="12" fontWeight="700">
               Fotovoltaico
             </text>
-            <text x="380" y="72" fill={flow.pvColor} fontSize="24" fontWeight="800" className="mono">
+            <text x="380" y="72" fill={flow.pvColor} fontSize="21" fontWeight="500" className="em-num-tech">
               {pvSplit.num}
               {pvSplit.unit && (
-                <tspan fill="var(--text-muted)" fontSize="13" fontWeight="600">
+                <tspan fill="var(--text-muted)" fontSize="12" fontWeight="500">
                   {" "}
                   {pvSplit.unit}
                 </tspan>
@@ -857,17 +859,17 @@ export function EmeraldEnergyMonitor({
             <text x="126" y="259" textAnchor="middle" fill="var(--text-secondary)" fontSize="12" fontWeight="700">
               Rete
             </text>
-            <text x="126" y="285" textAnchor="middle" fill={flow.gridColor} fontSize="23" fontWeight="800" className="mono">
+            <text x="126" y="285" textAnchor="middle" fill={flow.gridColor} fontSize="20" fontWeight="500" className="em-num-tech">
               {gridSplit.num}
               {gridSplit.unit && (
-                <tspan fill="var(--text-muted)" fontSize="13" fontWeight="600">
+                <tspan fill="var(--text-muted)" fontSize="12" fontWeight="500">
                   {" "}
                   {gridSplit.unit}
                 </tspan>
               )}
             </text>
-            <text x="126" y="303" textAnchor="middle" fill="var(--text-muted)" fontSize="12" fontWeight="600">
-              {shortGridState(flow.grid, flow.gridImport, flow.gridExport)}
+            <text x="126" y="303" textAnchor="middle" fill={gridState.color} fontSize="12" fontWeight="600">
+              {gridState.text}
             </text>
           </g>
 
@@ -898,10 +900,10 @@ export function EmeraldEnergyMonitor({
             <text x="534" y="259" textAnchor="middle" fill="var(--text-secondary)" fontSize="12" fontWeight="700">
               Casa
             </text>
-            <text x="534" y="285" textAnchor="middle" fill={flow.loadColor} fontSize="23" fontWeight="800" className="mono">
+            <text x="534" y="285" textAnchor="middle" fill={flow.loadColor} fontSize="20" fontWeight="500" className="em-num-tech">
               {homeSplit.num}
               {homeSplit.unit && (
-                <tspan fill="var(--text-muted)" fontSize="13" fontWeight="600">
+                <tspan fill="var(--text-muted)" fontSize="12" fontWeight="500">
                   {" "}
                   {homeSplit.unit}
                 </tspan>
@@ -946,10 +948,10 @@ export function EmeraldEnergyMonitor({
             )}
             <circle cx="330" cy="348" r="33" fill="var(--bg-surface-2)" stroke="none" />
             <circle cx="330" cy="348" r="27" fill="var(--battery-soft)" stroke="none" />
-            <text x="330" y="346" textAnchor="middle" fill={flow.battColor} fontSize="14.5" fontWeight="800" className="mono">
+            <text x="330" y="346" textAnchor="middle" fill={flow.battColor} fontSize="13" fontWeight="500" className="em-num-tech">
               {flow.soc != null ? `${Math.round(flow.soc)}%` : "N/D"}
             </text>
-            <text x="330" y="362" textAnchor="middle" fill="var(--text-muted)" fontSize="12" fontWeight="700">
+            <text x="330" y="362" textAnchor="middle" fill="var(--text-muted)" fontSize="11.5" fontWeight="600">
               SOC
             </text>
             <QualityMicroGlyph cx={369} cy={309} kind={flow.battQualityKind} />
@@ -957,17 +959,17 @@ export function EmeraldEnergyMonitor({
             <text x="382" y="330" fill="var(--text-secondary)" fontSize="12" fontWeight="700">
               Batteria
             </text>
-            <text x="382" y="356" fill={flow.battColor} fontSize="23" fontWeight="800" className="mono">
+            <text x="382" y="356" fill={flow.battColor} fontSize="20" fontWeight="500" className="em-num-tech">
               {battSplit.num}
               {battSplit.unit && (
-                <tspan fill="var(--text-muted)" fontSize="13" fontWeight="600">
+                <tspan fill="var(--text-muted)" fontSize="12" fontWeight="500">
                   {" "}
                   {battSplit.unit}
                 </tspan>
               )}
             </text>
-            <text x="382" y="374" fill="var(--text-muted)" fontSize="12" fontWeight="600">
-              {shortBattState(flow.batt, flow.battCharge, flow.battDischarge)}
+            <text x="382" y="374" fill={battState.color} fontSize="12" fontWeight="600">
+              {battState.text}
             </text>
           </g>
 
@@ -1006,7 +1008,7 @@ export function EmeraldEnergyMonitor({
               {flow.invStatusLabel}
             </text>
             {invTempLabel != null && (
-              <text x="330" y="244" textAnchor="middle" fill="var(--text-muted)" fontSize="10" fontWeight="650" className="mono">
+              <text x="330" y="244" textAnchor="middle" fill="var(--text-muted)" fontSize="9.5" fontWeight="500" className="em-num-tech">
                 {invTempLabel}
               </text>
             )}
@@ -1129,7 +1131,7 @@ export function EmeraldEnergyMonitor({
             <text x="60" y="16" textAnchor="middle" fill="var(--text-secondary)" fontSize="12" fontWeight="700">
               FV
             </text>
-            <text x="60" y="34" textAnchor="middle" fill={flow.pvColor} fontSize="14.5" fontWeight="800" className="mono">
+            <text x="60" y="34" textAnchor="middle" fill={flow.pvColor} fontSize="13" fontWeight="500" className="em-num-tech">
               {pvSplit.num} {pvSplit.unit}
             </text>
             <circle cx="60" cy="72" r="25" fill="var(--bg-surface-2)" stroke={flow.pvColor} strokeWidth="2.2" />
@@ -1159,10 +1161,10 @@ export function EmeraldEnergyMonitor({
           >
             <rect x="144" y="4" width="72" height="96" rx="12" fill="transparent" />
             <circle cx="180" cy="72" r="30" fill="transparent" />
-            <text x="180" y="16" textAnchor="middle" fill="var(--text-secondary)" fontSize="12" fontWeight="700">
-              Rete
+            <text x="180" y="16" textAnchor="middle" fill={flow.gridActive ? gridState.color : "var(--text-secondary)"} fontSize="11.5" fontWeight="700">
+              {flow.gridExport ? "↑ Rete" : flow.gridImport ? "↓ Rete" : "Rete"}
             </text>
-            <text x="180" y="34" textAnchor="middle" fill={flow.gridColor} fontSize="14.5" fontWeight="800" className="mono">
+            <text x="180" y="34" textAnchor="middle" fill={flow.gridColor} fontSize="13" fontWeight="500" className="em-num-tech">
               {gridSplit.num} {gridSplit.unit}
             </text>
             <circle cx="180" cy="72" r="25" fill="var(--bg-surface-2)" stroke={flow.gridColor} strokeWidth="2.2" />
@@ -1194,7 +1196,7 @@ export function EmeraldEnergyMonitor({
             <text x="300" y="16" textAnchor="middle" fill="var(--text-secondary)" fontSize="12" fontWeight="700">
               Casa
             </text>
-            <text x="300" y="34" textAnchor="middle" fill={flow.loadColor} fontSize="14.5" fontWeight="800" className="mono">
+            <text x="300" y="34" textAnchor="middle" fill={flow.loadColor} fontSize="13" fontWeight="500" className="em-num-tech">
               {homeSplit.num} {homeSplit.unit}
             </text>
             <circle cx="300" cy="72" r="25" fill="var(--bg-surface-2)" stroke={flow.loadColor} strokeWidth="2.2" />
@@ -1224,7 +1226,7 @@ export function EmeraldEnergyMonitor({
               {flow.invStatusLabel}
             </text>
             {invTempLabel != null && (
-              <text x="180" y="212" textAnchor="middle" fill="var(--text-muted)" fontSize="9.5" fontWeight="650" className="mono">
+              <text x="180" y="212" textAnchor="middle" fill="var(--text-muted)" fontSize="9" fontWeight="500" className="em-num-tech">
                 {invTempLabel}
               </text>
             )}
@@ -1264,15 +1266,15 @@ export function EmeraldEnergyMonitor({
               />
             )}
             <circle cx="144" cy="282" r="24" fill="var(--bg-surface-2)" />
-            <text x="144" y="287" textAnchor="middle" fill={flow.battColor} fontSize="14" fontWeight="800" className="mono">
+            <text x="144" y="287" textAnchor="middle" fill={flow.battColor} fontSize="12.5" fontWeight="500" className="em-num-tech">
               {flow.soc != null ? `${Math.round(flow.soc)}%` : "N/D"}
             </text>
             <QualityMicroGlyph cx={179} cy={253} kind={flow.battQualityKind} />
-            <text x="192" y="278" fill={flow.battColor} fontSize="17" fontWeight="800" className="mono">
+            <text x="192" y="278" fill={flow.battColor} fontSize="15" fontWeight="500" className="em-num-tech">
               {battSplit.num} {battSplit.unit}
             </text>
-            <text x="192" y="297" fill="var(--text-muted)" fontSize="12" fontWeight="600">
-              {shortBattState(flow.batt, flow.battCharge, flow.battDischarge)}
+            <text x="192" y="297" fill={battState.color} fontSize="12" fontWeight="600">
+              {battState.text}
             </text>
           </g>
         </svg>

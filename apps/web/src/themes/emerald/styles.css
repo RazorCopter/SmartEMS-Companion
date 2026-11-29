@@ -978,10 +978,11 @@
 }
 
 .em-kpi-huge {
-  font-size: 36px;
-  font-weight: 850;
-  line-height: 1.05;
-  letter-spacing: -0.025em;
+  font-family: var(--font-tech);
+  font-size: 32px;
+  font-weight: 500;
+  line-height: 1.08;
+  letter-spacing: 0.02em;
 }
 
 .em-thick-bar {
@@ -1106,9 +1107,10 @@
 }
 
 .em-spark-val {
-  font-size: 24px;
-  font-weight: 800;
-  letter-spacing: -0.02em;
+  font-family: var(--font-tech);
+  font-size: 21px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
 }
 
 .em-spark-unit {
@@ -1989,6 +1991,13 @@
   flex-direction: column;
   gap: var(--grid-gap);
   min-width: 0;
+}
+
+.em-num-tech {
+  font-family: var(--font-tech);
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Fluid multi-layer source aura centered behind the House node */

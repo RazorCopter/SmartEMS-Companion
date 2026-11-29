@@ -990,7 +990,10 @@ async def update_esp32_ems_policy(
             r = await client.post(
                 "/api/v1/ems/policy",
                 content=form_body,
-                headers={"Content-Type": "application/x-www-form-urlencoded"},
+                headers={
+                    "Content-Type": "application/x-www-form-urlencoded",
+                    "X-Requested-With": "AforeEMS",
+                },
             )
             if not r.is_success:
                 raise HTTPException(status_code=400, detail=f"ESP32 ha rifiutato i parametri: {r.text[:160]}")
@@ -1022,6 +1025,7 @@ async def control_esp32_aux1(
             r = await client.post(
                 "/api/v1/manual",
                 json={"action": "aux", "payload": payload},
+                headers={"X-Requested-With": "AforeEMS"},
             )
             if not r.is_success:
                 raise HTTPException(status_code=400, detail=f"ESP32 ha rifiutato il comando AUX1: {r.text[:160]}")

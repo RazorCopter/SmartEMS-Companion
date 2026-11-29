@@ -381,7 +381,7 @@
 .em-main {
   padding: 20px 26px 32px;
   width: 100%;
-  max-width: 1920px;
+  max-width: none;
   margin: 0;
   display: flex;
   flex-direction: column;
@@ -736,7 +736,14 @@
 }
 
 .em-monitor-desktop-wrap {
-  display: block;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+}
+
+.em-monitor-desktop-wrap .em-radial-svg {
+  max-height: 500px;
   width: 100%;
 }
 
@@ -1998,6 +2005,53 @@
   font-weight: 500;
   letter-spacing: 0.03em;
   font-variant-numeric: tabular-nums;
+}
+
+@media (min-width: 2100px) {
+  .em-dashboard {
+    display: grid;
+    grid-template-columns: minmax(0, 1.45fr) minmax(420px, 1fr) minmax(380px, 0.9fr);
+    gap: var(--grid-gap);
+    align-items: stretch;
+  }
+
+  .em-dashboard > .em-page-header,
+  .em-dashboard > .em-card-title,
+  .em-dashboard > .em-kpi-daily-grid,
+  .em-dashboard > .em-coverage-ribbon {
+    grid-column: 1 / -1;
+  }
+
+  .em-row-hero,
+  .em-row-bottom,
+  .em-bottom-left-col {
+    display: contents;
+  }
+
+  .em-row-hero > .em-monitor-card {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .em-row-hero > .em-decision-card {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .em-row-bottom > .em-system-desktop-slot {
+    grid-column: 3;
+    grid-row: 2;
+  }
+
+  .em-bottom-left-col > .em-chart-panel {
+    grid-column: 1 / -1;
+    grid-row: 3;
+  }
+
+  .em-bottom-left-col > .em-kpi-hero-grid {
+    grid-column: 1 / -1;
+    grid-row: 4;
+  }
 }
 
 /* Fluid multi-layer source aura centered behind the House node */

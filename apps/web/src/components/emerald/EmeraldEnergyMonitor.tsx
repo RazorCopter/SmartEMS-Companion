@@ -146,7 +146,7 @@ function buildGradientStops(sources: SourceShare[]): Array<{ offset: string; col
   ];
 }
 
-function HomeSourceAura({
+function NodeSourceAura({
   cx,
   cy,
   r,
@@ -163,7 +163,7 @@ function HomeSourceAura({
 }) {
   if (!active || sources.length === 0) return null;
 
-  const box = Math.round((r * 2 + 80 * scale));
+  const box = Math.round(r * 2 + 80 * scale);
   const coreSize = Math.round(r * 2 + 12 * scale);
   const haloSize = Math.round(r * 2 + 34 * scale);
   const haloBlur = Number((14 * scale).toFixed(1));
@@ -172,17 +172,19 @@ function HomeSourceAura({
   let coreBg: string;
   if (sources.length === 1) {
     const c1 = sources[0].color;
-    haloBg = `radial-gradient(circle, ${c1} 0%, ${c1} 34%, transparent 72%)`;
+    haloBg = `radial-gradient(circle, ${c1} 0%, ${c1} 36%, transparent 72%)`;
     coreBg = `linear-gradient(135deg, ${c1}, color-mix(in srgb, ${c1} 72%, #ffffff), ${c1})`;
   } else if (sources.length === 2) {
     const [s1, s2] = sources;
-    const mid = Math.max(28, Math.min(60, Math.round(s1.share * 100)));
-    haloBg = `radial-gradient(circle, ${s1.color} 0%, ${s2.color} ${mid}%, transparent 74%)`;
-    coreBg = `linear-gradient(135deg, ${s1.color}, ${s2.color}, ${s1.color})`;
+    const deg1 = Math.max(70, Math.min(290, Math.round(s1.share * 360)));
+    haloBg = `conic-gradient(from -45deg, ${s1.color} 0deg, ${s1.color} ${Math.round(deg1 * 0.72)}deg, ${s2.color} ${deg1}deg, ${s2.color} 315deg, ${s1.color} 360deg)`;
+    coreBg = `linear-gradient(135deg, ${s1.color} 0%, ${s2.color} 50%, ${s1.color} 100%)`;
   } else {
     const [s1, s2, s3] = sources;
-    haloBg = `radial-gradient(circle, ${s1.color} 0%, ${s2.color} 36%, ${s3.color} 56%, transparent 76%)`;
-    coreBg = `linear-gradient(135deg, ${s1.color}, ${s2.color}, ${s3.color})`;
+    const d1 = Math.max(60, Math.round(s1.share * 360));
+    const d2 = Math.min(300, d1 + Math.max(60, Math.round(s2.share * 360)));
+    haloBg = `conic-gradient(from -45deg, ${s1.color} 0deg, ${s2.color} ${d1}deg, ${s3.color} ${d2}deg, ${s1.color} 360deg)`;
+    coreBg = `linear-gradient(135deg, ${s1.color} 0%, ${s2.color} 38%, ${s3.color} 72%, ${s1.color} 100%)`;
   }
 
   return (
@@ -829,6 +831,14 @@ export function EmeraldEnergyMonitor({
           </g>
 
           {/* LEFT ICONIC CIRCULAR NODE: RETE */}
+          <NodeSourceAura
+            cx={126}
+            cy={205}
+            r={36}
+            sources={gridExportSources}
+            active={flow.gridExport}
+            scale={1}
+          />
           <g
             className={`em-circle-node ${selectedNode === "grid" ? "selected" : ""}`}
             role="button"
@@ -862,7 +872,7 @@ export function EmeraldEnergyMonitor({
           </g>
 
           {/* RIGHT ICONIC CIRCULAR NODE: CASA */}
-          <HomeSourceAura
+          <NodeSourceAura
             cx={534}
             cy={205}
             r={36}
@@ -903,6 +913,14 @@ export function EmeraldEnergyMonitor({
           </g>
 
           {/* BOTTOM ICONIC CIRCULAR NODE: BATTERIA WITH SOC PROGRESS RING */}
+          <NodeSourceAura
+            cx={330}
+            cy={348}
+            r={39}
+            sources={battChargeSources}
+            active={flow.battCharge}
+            scale={1}
+          />
           <g
             className={`em-circle-node ${selectedNode === "battery" ? "selected" : ""}`}
             role="button"
@@ -1123,6 +1141,14 @@ export function EmeraldEnergyMonitor({
           </g>
 
           {/* Top Center: Grid Circle */}
+          <NodeSourceAura
+            cx={180}
+            cy={72}
+            r={25}
+            sources={gridExportSources}
+            active={flow.gridExport}
+            scale={0.72}
+          />
           <g
             className="em-circle-node"
             role="button"
@@ -1147,7 +1173,7 @@ export function EmeraldEnergyMonitor({
           </g>
 
           {/* Top Right: Home Circle */}
-          <HomeSourceAura
+          <NodeSourceAura
             cx={300}
             cy={72}
             r={25}
@@ -1205,6 +1231,14 @@ export function EmeraldEnergyMonitor({
           </g>
 
           {/* Bottom Battery Circle with SOC ring */}
+          <NodeSourceAura
+            cx={144}
+            cy={282}
+            r={30}
+            sources={battChargeSources}
+            active={flow.battCharge}
+            scale={0.78}
+          />
           <g
             className="em-circle-node"
             role="button"

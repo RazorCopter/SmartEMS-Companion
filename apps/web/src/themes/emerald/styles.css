@@ -2015,11 +2015,24 @@
     align-items: stretch;
   }
 
-  .em-dashboard > .em-page-header,
-  .em-dashboard > .em-card-title,
-  .em-dashboard > .em-kpi-daily-grid,
+  .em-dashboard > .em-page-header {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+
+  .em-dashboard > .em-card-title {
+    display: none;
+  }
+
+  .em-dashboard > .em-kpi-row-secondary {
+    grid-column: 2 / -1;
+    grid-row: 4;
+    align-items: stretch;
+  }
+
   .em-dashboard > .em-coverage-ribbon {
     grid-column: 1 / -1;
+    grid-row: 5;
   }
 
   .em-row-hero,
@@ -2048,9 +2061,10 @@
     grid-row: 3;
   }
 
-  .em-bottom-left-col > .em-kpi-hero-grid {
-    grid-column: 1 / -1;
+  .em-bottom-left-col > .em-kpi-row-hero {
+    grid-column: 1;
     grid-row: 4;
+    align-items: stretch;
   }
 }
 

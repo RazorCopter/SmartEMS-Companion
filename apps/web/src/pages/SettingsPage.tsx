@@ -4,7 +4,6 @@ import { apiFetch, type AuthUser } from "../lib/api";
 import { fmtTime } from "../lib/format";
 import { HelpTip } from "../components/HelpTip";
 import { PageHeader } from "../components/shared/PageHeader";
-import { ThemeSettingsCard } from "../components/shared/ThemeControls";
 import { useTheme } from "../theme/useTheme";
 
 interface Props {
@@ -119,7 +118,6 @@ export function SettingsPage({ user }: Props) {
         <div className="card">Caricamento configurazione...</div>
       ) : (
         <section className="grid-2">
-          <ThemeSettingsCard />
           <article className="card">
             <div className="card-header">
               <div>
@@ -342,8 +340,7 @@ export function SettingsPage({ user }: Props) {
               </label>
 
               <p className="card-sub" style={{ margin: 0 }}>
-                Lo schema colore, lo stile (Classic / Emerald Control) e la densità si gestiscono nella sezione{" "}
-                <strong>Aspetto &amp; Tema Multi-Style</strong> sopra, con salvataggio per singolo utente.
+                Lo schema colore Chiaro/Scuro è selezionabile direttamente dal pulsante in fondo alla barra laterale.
               </p>
 
               {isAdmin && (

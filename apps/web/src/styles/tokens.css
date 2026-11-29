@@ -1,4 +1,4 @@
-@import "../themes/classic/tokens.css";
+@import "@fontsource-variable/inter";
 @import "../themes/emerald/tokens.css";
 @import "../themes/emerald/styles.css";
 
@@ -15,7 +15,7 @@
   --space-5: 20px;
   --space-6: 26px;
   --transition-fast: 150ms cubic-bezier(0.2, 0.8, 0.2, 1);
-  --font-sans: "Inter", "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-sans: "Inter Variable", "Inter", "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
 *, *::before, *::after { box-sizing: border-box; }

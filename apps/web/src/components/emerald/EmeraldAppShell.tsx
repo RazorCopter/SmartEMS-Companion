@@ -22,7 +22,19 @@ import {
   Sun,
   X,
 } from "lucide-react";
-import type { AppShellProps } from "../classic/ClassicAppShell";
+import type { AuthUser } from "../../lib/api";
+
+export interface ShellSystemStatus {
+  components?: Record<string, { status: string; detail?: Record<string, unknown> }>;
+}
+
+export interface AppShellProps {
+  user: AuthUser;
+  system: ShellSystemStatus | null;
+  theme?: "dark" | "light";
+  onToggleTheme?: () => void;
+  onLogout: () => void;
+}
 import { useTheme } from "../../theme/useTheme";
 
 const NAV_GROUPS = [

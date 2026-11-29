@@ -13,7 +13,7 @@ export function sanitizePreferences(raw: unknown): ThemePreferences {
     return { ...DEFAULT_THEME_PREFERENCES };
   }
   const obj = raw as Record<string, unknown>;
-  const style = obj.style === "emerald" ? "emerald" : "classic";
+  const style = "emerald" as const;
   const color_scheme =
     obj.color_scheme === "light" || obj.color_scheme === "system" || obj.color_scheme === "dark"
       ? obj.color_scheme

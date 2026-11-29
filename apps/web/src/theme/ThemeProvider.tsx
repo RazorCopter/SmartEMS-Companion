@@ -25,10 +25,8 @@ export function ThemeProvider({ username, children }: Props) {
   const [preferences, setPreferences] = useState<ThemePreferences>(() => loadCachedPreferences(username));
   const [systemScheme, setSystemScheme] = useState<ResolvedColorScheme>(() => resolveSystemScheme());
   const [osReducedMotion, setOsReducedMotion] = useState<boolean>(() => resolveSystemReducedMotion());
-  const [runtimeFallbackActive, setRuntimeFallbackActive] = useState(false);
   const [syncing, setSyncing] = useState(false);
 
-  // Sync OS prefers-color-scheme and prefers-reduced-motion live
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
     const mqScheme = window.matchMedia("(prefers-color-scheme: light)");
@@ -43,18 +41,13 @@ export function ThemeProvider({ username, children }: Props) {
     };
   }, []);
 
-  // Load user-specific preference on auth state change (without wiping when anonymous)
   useEffect(() => {
     if (!username) {
-      const cached = loadCachedPreferences(null);
-      setPreferences(cached);
-      setRuntimeFallbackActive(false);
+      setPreferences(loadCachedPreferences(null));
       return;
     }
 
-    const cachedUser = loadCachedPreferences(username);
-    setPreferences(cachedUser);
-    setRuntimeFallbackActive(false);
+    setPreferences(loadCachedPreferences(username));
 
     let cancelled = false;
     apiFetch<ThemePreferences>("/api/v1/user/preferences")
@@ -73,21 +66,19 @@ export function ThemeProvider({ username, children }: Props) {
     };
   }, [username]);
 
-  const effectiveStyle = runtimeFallbackActive ? "classic" : preferences.style;
+  const effectiveStyle = "emerald" as const;
   const resolvedScheme: ResolvedColorScheme =
     preferences.color_scheme === "system" ? systemScheme : preferences.color_scheme;
   const reducedMotion = preferences.reduced_motion || osReducedMotion;
 
   useEffect(() => {
-    const effectivePrefs: ThemePreferences = { ...preferences, style: effectiveStyle };
-    applyThemeAttributes(effectivePrefs, resolvedScheme, osReducedMotion);
-  }, [preferences, effectiveStyle, resolvedScheme, osReducedMotion]);
+    applyThemeAttributes({ ...preferences, style: effectiveStyle }, resolvedScheme, osReducedMotion);
+  }, [preferences, resolvedScheme, osReducedMotion]);
 
   const persist = useCallback(
     (next: ThemePreferences) => {
       const clean = sanitizePreferences(next);
       setPreferences(clean);
-      setRuntimeFallbackActive(false);
       saveCachedPreferences(clean, username);
       if (username) {
         setSyncing(true);
@@ -95,9 +86,7 @@ export function ThemeProvider({ username, children }: Props) {
           method: "PUT",
           body: JSON.stringify(clean),
         })
-          .catch(() => {
-            // Keep localStorage cache if offline; next session reconciles
-          })
+          .catch(() => {})
           .finally(() => setSyncing(false));
       }
     },
@@ -106,7 +95,7 @@ export function ThemeProvider({ username, children }: Props) {
 
   const updatePreferences = useCallback(
     (patch: Partial<ThemePreferences>) => {
-      persist({ ...preferences, ...patch });
+      persist({ ...preferences, ...patch, style: "emerald" });
     },
     [preferences, persist],
   );
@@ -120,17 +109,9 @@ export function ThemeProvider({ username, children }: Props) {
     persist({ ...DEFAULT_THEME_PREFERENCES });
   }, [persist]);
 
-  const activateTemporaryClassicFallback = useCallback(() => {
-    setRuntimeFallbackActive(true);
-  }, []);
-
-  const clearTemporaryFallback = useCallback(() => {
-    setRuntimeFallbackActive(false);
-  }, []);
-
   const chartPalette = useMemo(
     () => getChartPalette(effectiveStyle, resolvedScheme),
-    [effectiveStyle, resolvedScheme],
+    [resolvedScheme],
   );
 
   const value = useMemo<ThemeContextValue>(
@@ -141,26 +122,19 @@ export function ThemeProvider({ username, children }: Props) {
       reducedMotion,
       chartPalette,
       syncing,
-      runtimeFallbackActive,
       updatePreferences,
       toggleColorScheme,
       resetToDefault,
-      activateTemporaryClassicFallback,
-      clearTemporaryFallback,
     }),
     [
       preferences,
-      effectiveStyle,
       resolvedScheme,
       reducedMotion,
       chartPalette,
       syncing,
-      runtimeFallbackActive,
       updatePreferences,
       toggleColorScheme,
       resetToDefault,
-      activateTemporaryClassicFallback,
-      clearTemporaryFallback,
     ],
   );
 

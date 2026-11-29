@@ -2,8 +2,6 @@ import { lazy, Suspense, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "../lib/api";
 import { useTheme } from "../theme/useTheme";
-import { ThemeErrorBoundary } from "../components/shared/ThemeErrorBoundary";
-import { ClassicDashboardLayout } from "../components/classic/ClassicDashboardLayout";
 import {
   buildDashboardViewModels,
   type LiveChartRange,
@@ -17,12 +15,7 @@ const EmeraldDashboardLayout = lazy(() =>
 );
 
 export function DashboardPage() {
-  const {
-    chartPalette,
-    effectiveStyle,
-    activateTemporaryClassicFallback,
-    resetToDefault,
-  } = useTheme();
+  const { chartPalette } = useTheme();
   const [chartRange, setChartRange] = useState<LiveChartRange>("6h");
 
   const { data: live, isLoading, error } = useQuery({
@@ -62,30 +55,14 @@ export function DashboardPage() {
     );
   }
 
-  if (effectiveStyle === "emerald") {
-    return (
-      <ThemeErrorBoundary
-        styleName="emerald"
-        onFallbackToClassic={activateTemporaryClassicFallback}
-        onResetDefault={resetToDefault}
-      >
-        <Suspense fallback={<div className="card">Caricamento Dashboard Emerald Control...</div>}>
-          <EmeraldDashboardLayout
-            vm={vm}
-            chartRange={chartRange}
-            onChangeChartRange={setChartRange}
-            emsPolicy={emsPolicyData?.policy ?? null}
-          />
-        </Suspense>
-      </ThemeErrorBoundary>
-    );
-  }
-
   return (
-    <ClassicDashboardLayout
-      vm={vm}
-      chartRange={chartRange}
-      onChangeChartRange={setChartRange}
-    />
+    <Suspense fallback={<div className="card">Caricamento Dashboard Emerald Control...</div>}>
+      <EmeraldDashboardLayout
+        vm={vm}
+        chartRange={chartRange}
+        onChangeChartRange={setChartRange}
+        emsPolicy={emsPolicyData?.policy ?? null}
+      />
+    </Suspense>
   );
 }

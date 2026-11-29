@@ -11,10 +11,6 @@ import "@testing-library/jest-dom/vitest";
 import { ShadowBanner } from "../components/ShadowBanner";
 import { PowerFlow } from "../components/PowerFlow";
 import { ThemeProvider } from "../theme/ThemeProvider";
-import { ThemeSettingsCard } from "../components/shared/ThemeControls";
-import { ThemeErrorBoundary } from "../components/shared/ThemeErrorBoundary";
-import { ClassicAppShell } from "../components/classic/ClassicAppShell";
-import { ClassicDashboardLayout } from "../components/classic/ClassicDashboardLayout";
 import { EmeraldAppShell } from "../components/emerald/EmeraldAppShell";
 import { EmeraldDashboardLayout } from "../components/emerald/EmeraldDashboardLayout";
 import { espControlStatus } from "../components/emerald/espModeLabel";
@@ -169,28 +165,18 @@ describe("PowerFlow", () => {
     );
     expect(screen.queryByText(/Misurato FC04/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Derivato AC/i)).not.toBeInTheDocument();
-    expect(screen.getByText(/68%/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/68%/i).length).toBeGreaterThanOrEqual(1);
 
-    fireEvent.click(screen.getByRole("button", { name: /Batteria:/i }));
+    fireEvent.click(screen.getAllByRole("button", { name: /Batteria:/i })[0]);
     expect(screen.getByRole("dialog", { name: /Dettaglio nodo · Batteria/i })).toBeInTheDocument();
     expect(screen.getByText(/Misurato FC04/i)).toBeInTheDocument();
   });
 });
 
-describe("Classic vs Emerald Structural Differentiation", () => {
-  it("renders distinct shells and dashboard DOM templates sharing one ViewModel", () => {
-    const vm = buildDashboardViewModels(SAMPLE_LIVE, [], getChartPalette("classic", "dark"), "6h");
+describe("Emerald Control UI", () => {
+  it("renders Emerald shell and dashboard with interactive radial energy monitor", () => {
+    const vm = buildDashboardViewModels(SAMPLE_LIVE, [], getChartPalette("emerald", "dark"), "6h");
     const mockUser = { username: "admin", role: "admin" as const, csrf_token: "abc" };
-
-    const { container: classicShell } = render(
-      <MemoryRouter>
-        <ThemeProvider username={null}>
-          <ClassicAppShell user={mockUser} system={SAMPLE_LIVE.system} onLogout={vi.fn()} />
-        </ThemeProvider>
-      </MemoryRouter>
-    );
-    expect(classicShell.querySelector('[data-ui-template="classic"]')).toBeInTheDocument();
-    expect(classicShell.querySelector(".em-shell")).not.toBeInTheDocument();
 
     const { container: emeraldShell } = render(
       <MemoryRouter>
@@ -202,16 +188,6 @@ describe("Classic vs Emerald Structural Differentiation", () => {
     expect(emeraldShell.querySelector('[data-ui-template="emerald"]')).toBeInTheDocument();
     expect(emeraldShell.querySelector(".em-shell")).toBeInTheDocument();
     expect(emeraldShell.querySelector(".em-nav-group-label")).toHaveTextContent(/Monitoraggio/i);
-
-    const { container: classicDash } = render(
-      <MemoryRouter>
-        <ThemeProvider username={null}>
-          <ClassicDashboardLayout vm={vm} chartRange="6h" onChangeChartRange={vi.fn()} />
-        </ThemeProvider>
-      </MemoryRouter>
-    );
-    expect(classicDash.querySelector(".grid-hero-v2")).toBeInTheDocument();
-    expect(classicDash.querySelector(".em-row-hero")).not.toBeInTheDocument();
 
     const { container: emeraldDash } = render(
       <MemoryRouter>
@@ -231,67 +207,29 @@ describe("Classic vs Emerald Structural Differentiation", () => {
     expect(emeraldDash.querySelectorAll(".em-spark-svg polygon").length).toBe(4);
     expect(emeraldDash.querySelector(".em-monitor-mobile-wrap svg")).toBeInTheDocument();
 
-    // Verify circular node click opens Emerald detail drawer with electrical specs
     const desktopBattNode = emeraldDash.querySelector('.em-monitor-desktop-wrap .em-circle-node[aria-label*="Batteria:"]');
     expect(desktopBattNode).toBeTruthy();
     fireEvent.click(desktopBattNode!);
     expect(screen.getByRole("dialog", { name: /Dettaglio nodo · Batteria/i })).toBeInTheDocument();
     expect(screen.getByText(/Misurato FC04/i)).toBeInTheDocument();
   });
-});
 
-describe("Multi-Theme Provider, Emerald Energy Monitor & Fallback", () => {
-  it("defaults to Classic + Scuro and switches style, color scheme, density, and motion live", async () => {
+  it("defaults to Emerald Control + Scuro and renders Emerald Energy Monitor", async () => {
     window.localStorage.clear();
     render(
       <ThemeProvider username={null}>
-        <ThemeSettingsCard />
         <PowerFlow telemetry={{ age_s: 2, soc: 55, pv_w: 1800, load_w: 400, grid_w: -10, battery_w: 1390 }} />
       </ThemeProvider>
     );
 
-    expect(document.documentElement.dataset.style).toBe("classic");
-    expect(document.documentElement.dataset.theme).toBe("dark");
-
-    fireEvent.click(screen.getByRole("radio", { name: /Emerald Control/i }));
     expect(document.documentElement.dataset.style).toBe("emerald");
+    expect(document.documentElement.dataset.theme).toBe("dark");
     await waitFor(
       () => {
         expect(screen.getByText(/Flussi radiali istantanei/i)).toBeInTheDocument();
       },
       { timeout: 3000 },
     );
-
-    fireEvent.click(screen.getByRole("radio", { name: /Chiaro/i }));
-    expect(document.documentElement.dataset.theme).toBe("light");
-
-    fireEvent.click(screen.getByRole("radio", { name: /Compatta/i }));
-    expect(document.documentElement.dataset.density).toBe("compact");
-
-    fireEvent.click(screen.getByRole("checkbox"));
-    expect(document.documentElement.dataset.motion).toBe("reduced");
-
-    fireEvent.click(screen.getByRole("button", { name: /Ripristina tema predefinito/i }));
-    expect(document.documentElement.dataset.style).toBe("classic");
-    expect(document.documentElement.dataset.theme).toBe("dark");
-    expect(document.documentElement.dataset.density).toBe("comfortable");
-  });
-
-  it("recovers via ThemeErrorBoundary and offers fallback to Classic without crashing", () => {
-    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
-    const onFallback = vi.fn();
-    function BrokenEmerald(): JSX.Element {
-      throw new Error("boom-emerald");
-    }
-    render(
-      <ThemeErrorBoundary styleName="emerald" onFallbackToClassic={onFallback}>
-        <BrokenEmerald />
-      </ThemeErrorBoundary>
-    );
-    expect(screen.getByRole("alert")).toHaveTextContent(/Fallback automatico disponibile/i);
-    fireEvent.click(screen.getByRole("button", { name: /Passa temporaneamente a Classic/i }));
-    expect(onFallback).toHaveBeenCalledTimes(1);
-    spy.mockRestore();
   });
 });
 

@@ -1,7 +1,4 @@
-import { lazy, Suspense } from "react";
-import { useOptionalTheme } from "../theme/useTheme";
-import { ClassicEnergyMonitor } from "./classic/ClassicEnergyMonitor";
-import { ThemeErrorBoundary } from "./shared/ThemeErrorBoundary";
+import { EmeraldEnergyMonitor } from "./emerald/EmeraldEnergyMonitor";
 
 export interface TelemetryLive {
   age_s?: number | null;
@@ -36,24 +33,6 @@ interface Props {
   deadbandW?: number;
 }
 
-const EmeraldEnergyMonitor = lazy(() =>
-  import("./emerald/EmeraldEnergyMonitor").then((m) => ({ default: m.EmeraldEnergyMonitor })),
-);
-
 export function PowerFlow(props: Props) {
-  const theme = useOptionalTheme();
-  if (theme.effectiveStyle === "emerald") {
-    return (
-      <ThemeErrorBoundary
-        styleName="emerald"
-        onFallbackToClassic={theme.activateTemporaryClassicFallback}
-        onResetDefault={theme.resetToDefault}
-      >
-        <Suspense fallback={<div className="card">Caricamento Energy Monitor Emerald...</div>}>
-          <EmeraldEnergyMonitor {...props} />
-        </Suspense>
-      </ThemeErrorBoundary>
-    );
-  }
-  return <ClassicEnergyMonitor {...props} />;
+  return <EmeraldEnergyMonitor {...props} />;
 }

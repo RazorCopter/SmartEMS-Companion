@@ -15,29 +15,23 @@ export interface ThemeContextValue {
   reducedMotion: boolean;
   chartPalette: ChartPalette;
   syncing: boolean;
-  runtimeFallbackActive: boolean;
   updatePreferences: (patch: Partial<ThemePreferences>) => void;
   toggleColorScheme: () => void;
   resetToDefault: () => void;
-  activateTemporaryClassicFallback: () => void;
-  clearTemporaryFallback: () => void;
 }
 
 export const ThemeContext = createContext<ThemeContextValue | null>(null);
 
 const FALLBACK_THEME_CTX: ThemeContextValue = {
   preferences: DEFAULT_THEME_PREFERENCES,
-  effectiveStyle: "classic",
+  effectiveStyle: "emerald",
   resolvedScheme: "dark",
   reducedMotion: false,
-  chartPalette: getChartPalette("classic", "dark"),
+  chartPalette: getChartPalette("emerald", "dark"),
   syncing: false,
-  runtimeFallbackActive: false,
   updatePreferences: () => {},
   toggleColorScheme: () => {},
   resetToDefault: () => {},
-  activateTemporaryClassicFallback: () => {},
-  clearTemporaryFallback: () => {},
 };
 
 export function useOptionalTheme(): ThemeContextValue {

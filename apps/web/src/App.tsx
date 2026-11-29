@@ -4,8 +4,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { MotionConfig } from "motion/react";
 import { apiFetch, type AuthUser } from "./lib/api";
 import { ThemeProvider } from "./theme/ThemeProvider";
-import { useTheme } from "./theme/useTheme";
-import { ThemeErrorBoundary } from "./components/shared/ThemeErrorBoundary";
 import { Layout } from "./components/Layout";
 import { LoginScreen } from "./components/LoginScreen";
 import { DashboardPage } from "./pages/DashboardPage";
@@ -29,8 +27,6 @@ function ThemedShell({
   onLoginSuccess: (user: AuthUser) => void;
   onLogout: () => void;
 }) {
-  const { effectiveStyle, activateTemporaryClassicFallback, resetToDefault } = useTheme();
-
   const systemQuery = useQuery({
     queryKey: ["system-status"],
     queryFn: () => apiFetch<any>("/api/v1/system/status"),
@@ -46,11 +42,6 @@ function ThemedShell({
 
   return (
     <MotionConfig reducedMotion="user">
-      <ThemeErrorBoundary
-        styleName={effectiveStyle}
-        onFallbackToClassic={activateTemporaryClassicFallback}
-        onResetDefault={resetToDefault}
-      >
       <BrowserRouter>
         <Routes>
           <Route
@@ -138,7 +129,6 @@ function ThemedShell({
           </Route>
         </Routes>
       </BrowserRouter>
-    </ThemeErrorBoundary>
     </MotionConfig>
   );
 }

@@ -1,4 +1,4 @@
-export type ThemeStyle = "classic" | "emerald";
+export type ThemeStyle = "emerald";
 export type ColorSchemePreference = "dark" | "light" | "system";
 export type ResolvedColorScheme = "dark" | "light";
 export type UiDensity = "comfortable" | "compact";
@@ -11,7 +11,7 @@ export interface ThemePreferences {
 }
 
 export const DEFAULT_THEME_PREFERENCES: ThemePreferences = {
-  style: "classic",
+  style: "emerald",
   color_scheme: "dark",
   density: "comfortable",
   reduced_motion: false,

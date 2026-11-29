@@ -3,7 +3,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch, type AuthUser } from "../lib/api";
 import { fmtTime } from "../lib/format";
 import { HelpTip } from "../components/HelpTip";
-import { ShadowBanner } from "../components/ShadowBanner";
 import { PageHeader } from "../components/shared/PageHeader";
 import { ThemeSettingsCard } from "../components/shared/ThemeControls";
 import { useTheme } from "../theme/useTheme";
@@ -26,6 +25,31 @@ export function SettingsPage({ user }: Props) {
   const [unitsPower, setUnitsPower] = useState("kW");
   const [feedback, setFeedback] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<string | null>(null);
+  const [auxAutoOffMin, setAuxAutoOffMin] = useState(0);
+  const [auxFeedback, setAuxFeedback] = useState<string | null>(null);
+
+  const auxQuery = useQuery({
+    queryKey: ["esp32-ems-policy"],
+    queryFn: () => apiFetch<{ policy: Record<string, any>; manual: Record<string, any> }>("/api/v1/ems/policy"),
+    refetchInterval: 10000,
+    retry: false,
+  });
+
+  const auxMutation = useMutation({
+    mutationFn: (payload: { on: boolean; auto_off_s: number }) =>
+      apiFetch<{ ok: boolean; aux1: string }>("/api/v1/ems/aux1", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: (res) => {
+      qc.invalidateQueries({ queryKey: ["esp32-ems-policy"] });
+      qc.invalidateQueries({ queryKey: ["live"] });
+      setAuxFeedback(res.aux1 === "ON" ? "Relè AUX1 attivato." : "Relè AUX1 spento.");
+    },
+    onError: (err) => {
+      setAuxFeedback(err instanceof Error ? err.message : "Errore comando AUX1");
+    },
+  });
 
   useEffect(() => {
     if (data?.companion) {
@@ -79,22 +103,128 @@ export function SettingsPage({ user }: Props) {
   const isAdmin = user.role === "admin";
   const integ = data?.integrations ?? {};
   const ret = data?.retention ?? {};
+  const auxManual = auxQuery.data?.manual;
+  const auxIsOn = auxManual?.aux1 === "ON";
+  const auxAutoOffMs = Number(auxManual?.aux_auto_off_ms ?? 0);
 
   return (
     <>
       <PageHeader
         title="Impostazioni Companion"
         subtitle={`Ruolo attivo: ${user.role} · Nessun segreto o password viene esposto dalle API`}
-        badges={<span className="chip shadow">Controllo inverter disabilitato per design</span>}
+        badges={<span className="chip shadow">Gestione Companion &amp; Relè AUX1</span>}
       />
-
-      <ShadowBanner compact extra="Nessun ruolo può abilitare la modalità LIVE sull'ESP32" />
 
       {isLoading || !data ? (
         <div className="card">Caricamento configurazione...</div>
       ) : (
         <section className="grid-2">
           <ThemeSettingsCard />
+          <article className="card">
+            <div className="card-header">
+              <div>
+                <h2 className="card-title">Relè AUX1 (ESP32 · GPIO47)</h2>
+                <p className="card-sub">Comando diretto del contatto ausiliario sull’ESP32</p>
+              </div>
+              <span className={`badge ${auxIsOn ? "measured" : "simulated"}`}>
+                {auxManual ? (auxIsOn ? "ACCESO" : "SPENTO") : "N/D"}
+              </span>
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 14,
+                padding: "12px 14px",
+                borderRadius: 10,
+                background: "var(--bg-inset, rgba(255,255,255,0.03))",
+                border: "1px solid var(--border-subtle, rgba(255,255,255,0.08))",
+                marginBottom: 12,
+              }}
+            >
+              <div>
+                <div style={{ fontWeight: 700, fontSize: 14 }}>
+                  {auxIsOn ? "Relè AUX1 attivo" : "Relè AUX1 disattivo"}
+                </div>
+                <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>
+                  {auxIsOn && auxAutoOffMs > 0
+                    ? `Spegnimento automatico tra ~${Math.ceil(auxAutoOffMs / 60000)} min`
+                    : auxManual?.last_aux_origin
+                    ? `Ultimo comando: ${auxManual.last_aux_origin}`
+                    : "Stato comandato via REST sull’ESP32"}
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={auxIsOn}
+                aria-label={auxIsOn ? "Spegni relè AUX1" : "Attiva relè AUX1"}
+                disabled={!isAdmin || auxMutation.isPending || !auxManual}
+                onClick={() => {
+                  setAuxFeedback(null);
+                  auxMutation.mutate({
+                    on: !auxIsOn,
+                    auto_off_s: !auxIsOn ? auxAutoOffMin * 60 : 0,
+                  });
+                }}
+                style={{
+                  position: "relative",
+                  width: 54,
+                  height: 30,
+                  borderRadius: 999,
+                  border: `1px solid ${auxIsOn ? "rgba(52,211,153,0.65)" : "var(--border-strong, rgba(255,255,255,0.2))"}`,
+                  background: auxIsOn ? "rgba(52,211,153,0.28)" : "rgba(148,163,184,0.16)",
+                  cursor: !isAdmin || auxMutation.isPending || !auxManual ? "not-allowed" : "pointer",
+                  transition: "background 0.2s ease, border-color 0.2s ease",
+                  flexShrink: 0,
+                  padding: 0,
+                }}
+              >
+                <span
+                  style={{
+                    position: "absolute",
+                    top: 3,
+                    left: auxIsOn ? 27 : 3,
+                    width: 22,
+                    height: 22,
+                    borderRadius: "50%",
+                    background: auxIsOn ? "#34d399" : "#94a3b8",
+                    boxShadow: auxIsOn ? "0 0 10px rgba(52,211,153,0.65)" : "none",
+                    transition: "left 0.2s ease, background 0.2s ease",
+                  }}
+                />
+              </button>
+            </div>
+
+            <div className="kv-row" style={{ alignItems: "center" }}>
+              <span className="kv-label">Timer auto-spegnimento all’accensione</span>
+              <select
+                value={auxAutoOffMin}
+                onChange={(e) => setAuxAutoOffMin(Number(e.target.value))}
+                disabled={!isAdmin || auxMutation.isPending}
+                style={{ maxWidth: 160 }}
+              >
+                <option value={0}>Nessun timer (manuale)</option>
+                <option value={15}>15 minuti</option>
+                <option value={30}>30 minuti</option>
+                <option value={60}>60 minuti</option>
+                <option value={120}>120 minuti</option>
+              </select>
+            </div>
+
+            {auxFeedback && (
+              <p className="card-sub" style={{ marginTop: 10, color: auxMutation.isError ? "var(--fault-red, #f87171)" : "var(--battery-color, #34d399)" }}>
+                {auxFeedback}
+              </p>
+            )}
+            {!isAdmin && (
+              <p className="card-sub" style={{ marginTop: 8 }}>
+                Solo gli amministratori possono pilotare il relè AUX1.
+              </p>
+            )}
+          </article>
           <article className="card">
             <div className="card-header">
               <h2 className="card-title">Stato Integrazioni (Sola Lettura)</h2>

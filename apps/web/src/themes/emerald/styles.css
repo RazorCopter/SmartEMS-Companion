@@ -122,6 +122,75 @@
   grid-template-columns: 76px minmax(0, 1fr);
 }
 
+.em-shell.em-shell-collapsed .em-sidebar {
+  padding: 16px 10px;
+  overflow-x: hidden;
+  align-items: center;
+}
+
+.em-shell.em-shell-collapsed .em-sidebar-top,
+.em-shell.em-shell-collapsed .em-sidebar-footer {
+  width: 100%;
+  align-items: center;
+}
+
+.em-shell.em-shell-collapsed .em-brand {
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.em-shell.em-shell-collapsed .em-brand-left {
+  justify-content: center;
+}
+
+.em-shell.em-shell-collapsed .em-collapse-btn {
+  width: 36px;
+  height: 30px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.em-shell.em-shell-collapsed .em-nav {
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+}
+
+.em-shell.em-shell-collapsed .em-nav-group {
+  width: 100%;
+  align-items: center;
+}
+
+.em-shell.em-shell-collapsed .em-nav-item {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  justify-content: center;
+  gap: 0;
+}
+
+.em-shell.em-shell-collapsed .em-sidebar-actions {
+  flex-direction: column;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+}
+
+.em-shell.em-shell-collapsed .em-side-btn,
+.em-shell.em-shell-collapsed .em-side-btn-icon {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 36px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .em-sidebar {
   position: sticky;
   top: 0;

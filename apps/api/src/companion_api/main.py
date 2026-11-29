@@ -1001,6 +1001,38 @@ async def update_esp32_ems_policy(
         raise HTTPException(status_code=502, detail=f"Errore invio policy a ESP32: {str(exc)[:160]}") from exc
 
 
+class AuxControlRequest(BaseModel):
+    on: bool
+    auto_off_s: int = Field(default=0, ge=0, le=86400)
+
+
+@app.post("/api/v1/ems/aux1")
+async def control_esp32_aux1(
+    body: AuxControlRequest,
+    request: Request,
+    _admin: SessionInfo = Depends(require_admin_csrf),
+) -> dict[str, Any]:
+    cfg: ApiSettings = request.app.state.settings
+    auth = httpx.BasicAuth(cfg.esp32_username, cfg.esp32_password) if cfg.esp32_password else None
+    payload: dict[str, Any] = {"on": body.on}
+    if body.on and body.auto_off_s > 0:
+        payload["auto_off_s"] = body.auto_off_s
+    try:
+        async with httpx.AsyncClient(base_url=cfg.esp32_url, auth=auth, timeout=6.0) as client:
+            r = await client.post(
+                "/api/v1/manual",
+                json={"action": "aux", "payload": payload},
+            )
+            if not r.is_success:
+                raise HTTPException(status_code=400, detail=f"ESP32 ha rifiutato il comando AUX1: {r.text[:160]}")
+            data = r.json()
+            return {"ok": bool(data.get("accepted", True)), "aux1": data.get("aux1"), "detail": data}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Errore comando AUX1 su ESP32: {str(exc)[:160]}") from exc
+
+
 class NotificationSettingsUpdateRequest(BaseModel):
     enabled: bool = False
     bot_token: str | None = None

@@ -152,8 +152,6 @@ function HomeSourceAura({
   r,
   sources,
   active,
-  blurFilterId,
-  ringGradId,
   scale = 1,
 }: {
   cx: number;
@@ -161,54 +159,62 @@ function HomeSourceAura({
   r: number;
   sources: SourceShare[];
   active: boolean;
-  blurFilterId: string;
-  ringGradId: string;
   scale?: number;
 }) {
   if (!active || sources.length === 0) return null;
 
-  // Directional offsets matching where each source approaches Casa from
-  const offsets: Record<"pv" | "batt" | "grid", [number, number]> = {
-    pv: [-6 * scale, -7 * scale],
-    batt: [-6 * scale, 7 * scale],
-    grid: [-8 * scale, 0],
-  };
+  const box = Math.round((r * 2 + 80 * scale));
+  const coreSize = Math.round(r * 2 + 12 * scale);
+  const haloSize = Math.round(r * 2 + 34 * scale);
+  const haloBlur = Number((14 * scale).toFixed(1));
 
-  const single = sources.length === 1;
-  const ringStroke = single ? sources[0].color : `url(#${ringGradId})`;
+  let haloBg: string;
+  let coreBg: string;
+  if (sources.length === 1) {
+    const c1 = sources[0].color;
+    haloBg = `radial-gradient(circle, ${c1} 0%, ${c1} 34%, transparent 72%)`;
+    coreBg = `linear-gradient(135deg, ${c1}, color-mix(in srgb, ${c1} 72%, #ffffff), ${c1})`;
+  } else if (sources.length === 2) {
+    const [s1, s2] = sources;
+    const mid = Math.max(28, Math.min(60, Math.round(s1.share * 100)));
+    haloBg = `radial-gradient(circle, ${s1.color} 0%, ${s2.color} ${mid}%, transparent 74%)`;
+    coreBg = `linear-gradient(135deg, ${s1.color}, ${s2.color}, ${s1.color})`;
+  } else {
+    const [s1, s2, s3] = sources;
+    haloBg = `radial-gradient(circle, ${s1.color} 0%, ${s2.color} 36%, ${s3.color} 56%, transparent 76%)`;
+    coreBg = `linear-gradient(135deg, ${s1.color}, ${s2.color}, ${s3.color})`;
+  }
 
   return (
-    <g pointerEvents="none" aria-hidden="true">
-      {/* Soft blurred multi-source aura lobes behind Casa node */}
-      <g filter={`url(#${blurFilterId})`} className="em-jarvis-pulse">
-        {sources.map((src) => {
-          const [ox, oy] = single ? [0, 0] : offsets[src.id];
-          const lobeR = r + (14 + src.share * 8) * scale;
-          const lobeOpacity = single ? 0.34 : 0.2 + src.share * 0.34;
-          return (
-            <circle
-              key={src.id}
-              cx={cx + ox}
-              cy={cy + oy}
-              r={lobeR}
-              fill={src.color}
-              opacity={Number(lobeOpacity.toFixed(2))}
-            />
-          );
-        })}
-      </g>
-
-      {/* Subtle outer halo ring reflecting the active source color(s) */}
-      <circle
-        cx={cx}
-        cy={cy}
-        r={r + 4.5 * scale}
-        fill="none"
-        stroke={ringStroke}
-        strokeWidth={2.4 * scale}
-        opacity={0.55}
-      />
-    </g>
+    <foreignObject
+      x={cx - box / 2}
+      y={cy - box / 2}
+      width={box}
+      height={box}
+      overflow="visible"
+      pointerEvents="none"
+      aria-hidden="true"
+    >
+      <div className="em-house-orb-wrap">
+        <div
+          className="em-house-orb-halo"
+          style={{
+            width: `${haloSize}px`,
+            height: `${haloSize}px`,
+            background: haloBg,
+            filter: `blur(${haloBlur}px)`,
+          }}
+        />
+        <div
+          className="em-house-orb-core"
+          style={{
+            width: `${coreSize}px`,
+            height: `${coreSize}px`,
+            backgroundImage: coreBg,
+          }}
+        />
+      </div>
+    </foreignObject>
   );
 }
 
@@ -688,22 +694,12 @@ export function EmeraldEnergyMonitor({
                 <feMergeNode in="SourceGraphic" />
               </feMerge>
             </filter>
-            <filter id="em-house-aura-blur" x="-100%" y="-100%" width="300%" height="300%">
-              <feGaussianBlur stdDeviation="9" />
-            </filter>
             {homeFlowMulti && (
-              <>
-                <linearGradient id="em-d-home-grad" gradientUnits="userSpaceOnUse" x1="382" y1="205" x2="496" y2="205">
-                  {homeGradStops.map((s, i) => (
-                    <stop key={i} offset={s.offset} stopColor={s.color} />
-                  ))}
-                </linearGradient>
-                <linearGradient id="em-d-house-ring-grad" gradientUnits="userSpaceOnUse" x1="494" y1="165" x2="574" y2="245">
-                  {homeGradStops.map((s, i) => (
-                    <stop key={i} offset={s.offset} stopColor={s.color} />
-                  ))}
-                </linearGradient>
-              </>
+              <linearGradient id="em-d-home-grad" gradientUnits="userSpaceOnUse" x1="382" y1="205" x2="496" y2="205">
+                {homeGradStops.map((s, i) => (
+                  <stop key={i} offset={s.offset} stopColor={s.color} />
+                ))}
+              </linearGradient>
             )}
             {gridFlowMulti && (
               <linearGradient id="em-d-grid-grad" gradientUnits="userSpaceOnUse" x1="278" y1="205" x2="164" y2="205">
@@ -872,8 +868,6 @@ export function EmeraldEnergyMonitor({
             r={36}
             sources={homeSources}
             active={flow.loadActive}
-            blurFilterId="em-house-aura-blur"
-            ringGradId="em-d-house-ring-grad"
             scale={1}
           />
           <g
@@ -1023,22 +1017,12 @@ export function EmeraldEnergyMonitor({
                 <feMergeNode in="SourceGraphic" />
               </feMerge>
             </filter>
-            <filter id="em-m-house-aura-blur" x="-100%" y="-100%" width="300%" height="300%">
-              <feGaussianBlur stdDeviation="6.5" />
-            </filter>
             {homeFlowMulti && (
-              <>
-                <linearGradient id="em-m-home-grad" gradientUnits="userSpaceOnUse" x1="220" y1="180" x2="300" y2="100">
-                  {homeGradStops.map((s, i) => (
-                    <stop key={i} offset={s.offset} stopColor={s.color} />
-                  ))}
-                </linearGradient>
-                <linearGradient id="em-m-house-ring-grad" gradientUnits="userSpaceOnUse" x1="272" y1="44" x2="328" y2="100">
-                  {homeGradStops.map((s, i) => (
-                    <stop key={i} offset={s.offset} stopColor={s.color} />
-                  ))}
-                </linearGradient>
-              </>
+              <linearGradient id="em-m-home-grad" gradientUnits="userSpaceOnUse" x1="220" y1="180" x2="300" y2="100">
+                {homeGradStops.map((s, i) => (
+                  <stop key={i} offset={s.offset} stopColor={s.color} />
+                ))}
+              </linearGradient>
             )}
             {gridFlowMulti && (
               <linearGradient id="em-m-grid-grad" gradientUnits="userSpaceOnUse" x1="180" y1="140" x2="180" y2="100">
@@ -1169,8 +1153,6 @@ export function EmeraldEnergyMonitor({
             r={25}
             sources={homeSources}
             active={flow.loadActive}
-            blurFilterId="em-m-house-aura-blur"
-            ringGradId="em-m-house-ring-grad"
             scale={0.72}
           />
           <g

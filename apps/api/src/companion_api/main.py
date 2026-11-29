@@ -1048,7 +1048,7 @@ def _merge_mqtt_config(cfg: ApiSettings, stored: dict[str, Any] | None) -> dict[
 async def get_mqtt_settings(
     request: Request,
     _user: SessionInfo = Depends(require_viewer),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     cfg: ApiSettings = request.app.state.settings
     row = await session.get(CompanionSetting, "mqtt_config")
@@ -1060,7 +1060,7 @@ async def update_mqtt_settings(
     body: MqttSettingsUpdateRequest,
     request: Request,
     _admin: SessionInfo = Depends(require_admin_csrf),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     cfg: ApiSettings = request.app.state.settings
     row = await session.get(CompanionSetting, "mqtt_config")

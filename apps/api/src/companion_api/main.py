@@ -905,13 +905,11 @@ async def test_connection(
         await db.execute(text("SELECT 1"))
         return {"target": "database", "ok": True, "detail": "TimescaleDB reachable"}
 
-    if not cfg.esp32_password:
-        return {"target": "esp32", "ok": False, "detail": "ESP32 password not configured"}
-
+    auth = httpx.BasicAuth(cfg.esp32_username, cfg.esp32_password) if cfg.esp32_password else None
     try:
         async with httpx.AsyncClient(
             base_url=cfg.esp32_url,
-            auth=httpx.BasicAuth(cfg.esp32_username, cfg.esp32_password),
+            auth=auth,
             timeout=4.0,
         ) as client:
             r = await client.get("/api/v1/health")
@@ -925,6 +923,82 @@ async def test_connection(
         }
     except Exception as exc:
         return {"target": "esp32", "ok": False, "detail": str(exc)[:160]}
+
+
+class EmsPolicyUpdateRequest(BaseModel):
+    strategy: int | None = Field(default=None, ge=0, le=5)
+    delegate_native_self_use: int | None = Field(default=None, ge=0, le=1)
+    surplus_only: int | None = Field(default=None, ge=0, le=1)
+    grid_charge: int | None = Field(default=None, ge=0, le=1)
+    charge_a: int | None = Field(default=None, ge=0, le=500)
+    discharge_a: int | None = Field(default=None, ge=0, le=500)
+    charge_w: int | None = Field(default=None, ge=0, le=20000)
+    charge_first_w: int | None = Field(default=None, ge=0, le=20000)
+    target_w: int | None = Field(default=None, ge=0, le=20000)
+    soc_min: int | None = Field(default=None, ge=0, le=99)
+    summer_soc_min: int | None = Field(default=None, ge=0, le=99)
+    winter_soc_min: int | None = Field(default=None, ge=0, le=99)
+    soc_target: int | None = Field(default=None, ge=1, le=100)
+    predictive: int | None = Field(default=None, ge=0, le=1)
+    auto_season: int | None = Field(default=None, ge=0, le=1)
+    deadline_minute: int | None = Field(default=None, ge=0, le=1439)
+    anticipation_min: int | None = Field(default=None, ge=0, le=180)
+    low_sun_kwh: int | None = Field(default=None, ge=0, le=100)
+    full_hold_s: int | None = Field(default=None, ge=1, le=86400)
+    winter_start: int | None = Field(default=None, ge=101, le=1231)
+    winter_end: int | None = Field(default=None, ge=101, le=1231)
+
+
+@app.get("/api/v1/ems/policy")
+async def get_esp32_ems_policy(
+    request: Request,
+    _user: SessionInfo = Depends(require_viewer),
+) -> dict[str, Any]:
+    cfg: ApiSettings = request.app.state.settings
+    auth = httpx.BasicAuth(cfg.esp32_username, cfg.esp32_password) if cfg.esp32_password else None
+    try:
+        async with httpx.AsyncClient(base_url=cfg.esp32_url, auth=auth, timeout=5.0) as client:
+            r_pol = await client.get("/api/v1/ems/policy")
+            r_pol.raise_for_status()
+            policy = r_pol.json()
+            manual: dict[str, Any] = {}
+            try:
+                r_man = await client.get("/api/v1/manual")
+                if r_man.is_success:
+                    manual = r_man.json()
+            except Exception:
+                pass
+        return {"policy": policy, "manual": manual}
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Impossibile leggere policy da ESP32: {str(exc)[:160]}") from exc
+
+
+@app.post("/api/v1/ems/policy")
+async def update_esp32_ems_policy(
+    body: EmsPolicyUpdateRequest,
+    request: Request,
+    _admin: SessionInfo = Depends(require_admin_csrf),
+) -> dict[str, Any]:
+    updates = body.model_dump(exclude_none=True)
+    if not updates:
+        raise HTTPException(status_code=400, detail="Nessun parametro EMS da aggiornare")
+    cfg: ApiSettings = request.app.state.settings
+    auth = httpx.BasicAuth(cfg.esp32_username, cfg.esp32_password) if cfg.esp32_password else None
+    form_body = "&".join(f"{k}={int(v)}" for k, v in updates.items())
+    try:
+        async with httpx.AsyncClient(base_url=cfg.esp32_url, auth=auth, timeout=6.0) as client:
+            r = await client.post(
+                "/api/v1/ems/policy",
+                content=form_body,
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
+            )
+            if not r.is_success:
+                raise HTTPException(status_code=400, detail=f"ESP32 ha rifiutato i parametri: {r.text[:160]}")
+            return {"ok": True, "updated": list(updates.keys()), "policy": r.json()}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Errore invio policy a ESP32: {str(exc)[:160]}") from exc
 
 
 class NotificationSettingsUpdateRequest(BaseModel):

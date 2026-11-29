@@ -17,6 +17,7 @@ const ComparisonPage = lazy(() => import("./pages/ComparisonPage").then((m) => (
 const BatteryPage = lazy(() => import("./pages/BatteryPage").then((m) => ({ default: m.BatteryPage })));
 const ReportPage = lazy(() => import("./pages/ReportPage").then((m) => ({ default: m.ReportPage })));
 const NotificationsPage = lazy(() => import("./pages/NotificationsPage").then((m) => ({ default: m.NotificationsPage })));
+const EmsSettingsPage = lazy(() => import("./pages/EmsSettingsPage").then((m) => ({ default: m.EmsSettingsPage })));
 const SettingsPage = lazy(() => import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage })));
 
 function ThemedShell({
@@ -115,6 +116,14 @@ function ThemedShell({
               element={
                 <Suspense fallback={pageFallback}>
                   <NotificationsPage user={activeUser} />
+                </Suspense>
+              }
+            />
+            <Route
+              path="/ems"
+              element={
+                <Suspense fallback={pageFallback}>
+                  <EmsSettingsPage user={activeUser} />
                 </Suspense>
               }
             />

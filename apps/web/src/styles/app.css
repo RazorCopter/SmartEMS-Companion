@@ -1451,3 +1451,324 @@
     animation: none;
   }
 }
+
+
+/* =========================================================================
+   EMS SETTINGS PAGE (Sliders, Dynamic Mode Tiles, Confirm Modal)
+   ========================================================================= */
+.ems-settings-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ems-mode-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.ems-mode-tile {
+  text-align: left;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.45);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: border-color 0.2s ease, background 0.2s ease, transform 0.15s ease;
+}
+
+.ems-mode-tile:hover:not(:disabled) {
+  border-color: var(--tile-accent, var(--accent-teal));
+  transform: translateY(-1px);
+}
+
+.ems-mode-tile.selected {
+  border-color: var(--tile-accent, var(--accent-teal));
+  background: color-mix(in srgb, var(--tile-accent, var(--accent-teal)) 14%, rgba(15, 23, 42, 0.65));
+  box-shadow: 0 0 18px -8px var(--tile-accent, var(--accent-teal));
+}
+
+.ems-mode-tile-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.ems-mode-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--tile-accent, var(--accent-teal));
+  box-shadow: 0 0 8px var(--tile-accent, var(--accent-teal));
+}
+
+.ems-mode-tile p {
+  margin: 6px 0 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+.ems-subpanel {
+  margin-top: 14px;
+  padding: 14px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.36);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.ems-subpanel-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.ems-choice-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.ems-choice-btn {
+  text-align: left;
+  padding: 11px 13px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.5);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  color: var(--text-primary);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.ems-choice-btn strong {
+  font-size: 12.5px;
+}
+
+.ems-choice-btn span {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+.ems-choice-btn.active {
+  border-color: #a855f7;
+  background: rgba(168, 85, 247, 0.14);
+}
+
+.ems-toggle-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.ems-slider-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ems-slider-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.ems-range {
+  width: 100%;
+  accent-color: var(--accent-teal);
+  cursor: pointer;
+  height: 6px;
+}
+
+.ems-slider-scale {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.ems-switch-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.5);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ems-season-box {
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.ems-season-summer {
+  background: linear-gradient(145deg, rgba(245, 158, 11, 0.08), rgba(15, 23, 42, 0.45));
+  border-color: rgba(245, 158, 11, 0.28);
+}
+
+.ems-season-winter {
+  background: linear-gradient(145deg, rgba(56, 189, 248, 0.08), rgba(15, 23, 42, 0.45));
+  border-color: rgba(56, 189, 248, 0.28);
+}
+
+.ems-season-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.ems-season-head strong {
+  display: block;
+  font-size: 13.5px;
+}
+
+.ems-season-head small {
+  display: block;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.ems-field-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.ems-date-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ems-date-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.ems-date-selects {
+  display: grid;
+  grid-template-columns: 84px 1fr;
+  gap: 8px;
+}
+
+.ems-action-bar {
+  position: sticky;
+  bottom: 14px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  backdrop-filter: blur(12px);
+  border-color: rgba(45, 212, 191, 0.35);
+}
+
+.ems-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background: rgba(2, 6, 23, 0.74);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.ems-modal-card {
+  width: 100%;
+  max-width: 520px;
+  border-radius: 16px;
+  background: var(--bg-surface, #0f172a);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ems-modal-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.ems-modal-head h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.ems-diff-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 280px;
+  overflow-y: auto;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(2, 6, 23, 0.5);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.ems-diff-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.ems-diff-label {
+  color: var(--text-secondary);
+}
+
+.ems-diff-vals {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ems-diff-old {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+
+.ems-diff-new {
+  color: var(--accent-teal);
+}
+
+.ems-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}

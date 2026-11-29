@@ -45,6 +45,7 @@ const NAV_GROUPS = [
   {
     group: "Sistema",
     items: [
+      { to: "/ems", label: "Impostazioni EMS", icon: Cpu },
       { to: "/notifiche", label: "Notifiche", icon: Bell },
       { to: "/impostazioni", label: "Impostazioni", icon: Settings },
     ],

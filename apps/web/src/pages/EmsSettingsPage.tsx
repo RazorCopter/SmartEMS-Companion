@@ -1,0 +1,898 @@
+import { useEffect, useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  AlertTriangle,
+  BatteryCharging,
+  CalendarRange,
+  Check,
+  Cpu,
+  RotateCcw,
+  Send,
+  ShieldAlert,
+  Sliders,
+  Snowflake,
+  Sun,
+  X,
+  Zap,
+} from "lucide-react";
+import { apiFetch, type AuthUser } from "../lib/api";
+import { PageHeader } from "../components/shared/PageHeader";
+
+interface Props {
+  user: AuthUser;
+}
+
+interface EmsPolicyForm {
+  strategy: number;
+  delegate_native_self_use: number;
+  surplus_only: number;
+  grid_charge: number;
+  charge_a: number;
+  soc_min: number;
+  summer_soc_min: number;
+  winter_soc_min: number;
+  soc_target: number;
+  predictive: number;
+  auto_season: number;
+  deadline_minute: number;
+  anticipation_min: number;
+  low_sun_kwh: number;
+  full_hold_s: number;
+  winter_start: number;
+  winter_end: number;
+}
+
+type ModePresetId =
+  | "self_use_native"
+  | "self_use_ext"
+  | "charge_first"
+  | "target_soc"
+  | "maintenance"
+  | "native"
+  | "safe";
+
+const MODE_OPTIONS: Array<{
+  id: ModePresetId;
+  label: string;
+  desc: string;
+  strategy: number;
+  delegate?: number;
+  accent: string;
+}> = [
+  {
+    id: "self_use_native",
+    label: "Self-Use Nativo",
+    desc: "L'inverter gestisce casa e batteria col proprio loop interno; l'ESP32 protegge il SOC minimo.",
+    strategy: 0,
+    delegate: 1,
+    accent: "#10b981",
+  },
+  {
+    id: "self_use_ext",
+    label: "Self-Use Esterno (ExtEMS)",
+    desc: "Regolazione attiva continua via ESP32 su Modbus RTU.",
+    strategy: 0,
+    delegate: 0,
+    accent: "#06b6d4",
+  },
+  {
+    id: "charge_first",
+    label: "Charge First",
+    desc: "Priorità massima alla ricarica batteria fino al 100% (con blocco scarica).",
+    strategy: 1,
+    accent: "#a855f7",
+  },
+  {
+    id: "target_soc",
+    label: "Target SOC",
+    desc: "Carica modulata per raggiungere il target entro l'orario impostato.",
+    strategy: 4,
+    accent: "#38bdf8",
+  },
+  {
+    id: "maintenance",
+    label: "Maintenance (Bilanciamento)",
+    desc: "Ciclo dedicato di calibrazione e mantenimento celle BMS.",
+    strategy: 5,
+    accent: "#f59e0b",
+  },
+  {
+    id: "native",
+    label: "Solo Osservazione (Nativo)",
+    desc: "L'inverter opera autonomamente; l'ESP32 resta in sola lettura.",
+    strategy: 2,
+    accent: "#94a3b8",
+  },
+  {
+    id: "safe",
+    label: "Safe Mode",
+    desc: "Sospensione prudenziale dei comandi di potenza (0 W).",
+    strategy: 3,
+    accent: "#ef4444",
+  },
+];
+
+const MONTHS_IT = [
+  "Gennaio", "Febbraio", "Marzo", "Aprile", "Maggio", "Giugno",
+  "Luglio", "Agosto", "Settembre", "Ottobre", "Novembre", "Dicembre",
+];
+
+const DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+function splitMmDd(mmdd: number): { month: number; day: number } {
+  const m = Math.max(1, Math.min(12, Math.floor(mmdd / 100)));
+  const maxD = DAYS_IN_MONTH[m - 1];
+  const d = Math.max(1, Math.min(maxD, mmdd % 100));
+  return { month: m, day: d };
+}
+
+function joinMmDd(month: number, day: number): number {
+  const m = Math.max(1, Math.min(12, month));
+  const d = Math.max(1, Math.min(DAYS_IN_MONTH[m - 1], day));
+  return m * 100 + d;
+}
+
+function fmtMmDd(mmdd: number): string {
+  const { month, day } = splitMmDd(mmdd);
+  return `${day} ${MONTHS_IT[month - 1]}`;
+}
+
+function minsToTimeStr(mins: number): string {
+  const clamped = Math.max(0, Math.min(1439, Math.round(mins)));
+  const h = Math.floor(clamped / 60);
+  const m = clamped % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+function timeStrToMins(val: string): number {
+  const [hStr, mStr] = val.split(":");
+  const h = Number(hStr);
+  const m = Number(mStr);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return 930;
+  return Math.max(0, Math.min(1439, h * 60 + m));
+}
+
+function presetFromPolicy(p: EmsPolicyForm): ModePresetId {
+  if (p.strategy === 0) return p.delegate_native_self_use === 1 ? "self_use_native" : "self_use_ext";
+  if (p.strategy === 1) return "charge_first";
+  if (p.strategy === 4) return "target_soc";
+  if (p.strategy === 5) return "maintenance";
+  if (p.strategy === 2) return "native";
+  return "safe";
+}
+
+const FIELD_LABELS: Record<keyof EmsPolicyForm, string> = {
+  strategy: "Strategia EMS",
+  delegate_native_self_use: "Delega Self-Use Nativo",
+  surplus_only: "Flusso FV in Charge First",
+  grid_charge: "Carica da Rete AC",
+  charge_a: "Corrente massima ricarica",
+  soc_min: "SOC Minimo (manuale)",
+  summer_soc_min: "SOC Minimo Primavera/Estate",
+  winter_soc_min: "SOC Minimo Autunno/Inverno",
+  soc_target: "SOC Target",
+  predictive: "Motore Predittivo & Stagionale",
+  auto_season: "Cambio Stagione Automatico",
+  deadline_minute: "Orario Target 100%",
+  anticipation_min: "Anticipo operativo",
+  low_sun_kwh: "Soglia poco sole (Charge First)",
+  full_hold_s: "Mantenimento 100% (BMS)",
+  winter_start: "Inizio Autunno/Inverno",
+  winter_end: "Fine Autunno/Inverno",
+};
+
+const STRATEGY_NAMES = ["Self Use", "Charge First", "Native Inverter", "Safe Mode", "Target SOC", "Maintenance"];
+
+function formatDiffVal(key: keyof EmsPolicyForm, val: number): string {
+  switch (key) {
+    case "strategy":
+      return STRATEGY_NAMES[val] ?? String(val);
+    case "delegate_native_self_use":
+    case "predictive":
+    case "auto_season":
+    case "grid_charge":
+      return val === 1 ? "Attivo" : "Disattivo";
+    case "surplus_only":
+      return val === 1 ? "Solo surplus FV" : "Tutto il FV in batteria";
+    case "charge_a":
+      return `${val} A (~${Math.round(val * 51.2)} W)`;
+    case "soc_min":
+    case "summer_soc_min":
+    case "winter_soc_min":
+    case "soc_target":
+      return `${val}%`;
+    case "deadline_minute":
+      return minsToTimeStr(val);
+    case "anticipation_min":
+      return `${val} min`;
+    case "low_sun_kwh":
+      return `${val} kWh`;
+    case "full_hold_s":
+      return `${Math.max(1, Math.round(val / 60))} min`;
+    case "winter_start":
+    case "winter_end":
+      return fmtMmDd(val);
+    default:
+      return String(val);
+  }
+}
+
+function extractForm(pol: Record<string, any>): EmsPolicyForm {
+  return {
+    strategy: Number(pol.strategy ?? 0),
+    delegate_native_self_use: Number(pol.delegate_native_self_use ?? 1),
+    surplus_only: Number(pol.surplus_only ?? 0),
+    grid_charge: Number(pol.grid_charge ?? 0),
+    charge_a: Number(pol.charge_a ?? 50),
+    soc_min: Number(pol.soc_min ?? 20),
+    summer_soc_min: Number(pol.summer_soc_min ?? 10),
+    winter_soc_min: Number(pol.winter_soc_min ?? 20),
+    soc_target: Number(pol.soc_target ?? 100),
+    predictive: Number(pol.predictive ?? 1),
+    auto_season: Number(pol.auto_season ?? 1),
+    deadline_minute: Number(pol.deadline_minute ?? 930),
+    anticipation_min: Number(pol.anticipation_min ?? 20),
+    low_sun_kwh: Number(pol.low_sun_kwh ?? 8),
+    full_hold_s: Number(pol.full_hold_s ?? 300),
+    winter_start: Number(pol.winter_start ?? 1025),
+    winter_end: Number(pol.winter_end ?? 228),
+  };
+}
+
+export function EmsSettingsPage({ user }: Props) {
+  const qc = useQueryClient();
+  const isAdmin = user.role === "admin";
+
+  const policyQuery = useQuery({
+    queryKey: ["esp32-ems-policy"],
+    queryFn: () => apiFetch<{ policy: Record<string, any>; manual: Record<string, any> }>("/api/v1/ems/policy"),
+    refetchInterval: 30000,
+  });
+
+  const [initial, setInitial] = useState<EmsPolicyForm | null>(null);
+  const [form, setForm] = useState<EmsPolicyForm | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+
+  useEffect(() => {
+    if (policyQuery.data?.policy) {
+      const next = extractForm(policyQuery.data.policy);
+      setInitial(next);
+      setForm((prev) => (prev === null ? next : prev));
+    }
+  }, [policyQuery.data]);
+
+  const changes = useMemo(() => {
+    if (!initial || !form) return [] as Array<{ key: keyof EmsPolicyForm; before: number; after: number }>;
+    return (Object.keys(form) as Array<keyof EmsPolicyForm>)
+      .filter((k) => form[k] !== initial[k])
+      .map((k) => ({ key: k, before: initial[k], after: form[k] }));
+  }, [initial, form]);
+
+  const saveMutation = useMutation({
+    mutationFn: (payload: Record<string, number>) =>
+      apiFetch<{ ok: boolean; policy: Record<string, any> }>("/api/v1/ems/policy", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: (res) => {
+      const synced = extractForm(res.policy);
+      setInitial(synced);
+      setForm(synced);
+      setConfirmOpen(false);
+      setFeedback({ ok: true, text: "Impostazioni EMS trasmesse e confermate dall'ESP32." });
+      qc.invalidateQueries({ queryKey: ["esp32-ems-policy"] });
+      qc.invalidateQueries({ queryKey: ["live"] });
+    },
+    onError: (err) => {
+      setConfirmOpen(false);
+      setFeedback({
+        ok: false,
+        text: err instanceof Error ? err.message : "Errore durante l'invio all'ESP32",
+      });
+    },
+  });
+
+  function updateField<K extends keyof EmsPolicyForm>(key: K, value: EmsPolicyForm[K]) {
+    setFeedback(null);
+    setForm((prev) => (prev ? { ...prev, [key]: value } : prev));
+  }
+
+  function applyPreset(opt: (typeof MODE_OPTIONS)[number]) {
+    if (!isAdmin) return;
+    setFeedback(null);
+    setForm((prev) => {
+      if (!prev) return prev;
+      const next = { ...prev, strategy: opt.strategy };
+      if (opt.delegate !== undefined) {
+        next.delegate_native_self_use = opt.delegate;
+      }
+      return next;
+    });
+  }
+
+  function confirmAndSend() {
+    if (!changes.length || !isAdmin) return;
+    const payload: Record<string, number> = {};
+    for (const c of changes) {
+      payload[c.key] = c.after;
+    }
+    saveMutation.mutate(payload);
+  }
+
+  const manual = policyQuery.data?.manual ?? {};
+  const activePreset = form ? presetFromPolicy(form) : "self_use_native";
+  const showChargeFirstOptions = form ? form.strategy === 1 || form.predictive === 1 : false;
+  const winterStartParts = splitMmDd(form?.winter_start ?? 1025);
+  const winterEndParts = splitMmDd(form?.winter_end ?? 228);
+
+  return (
+    <div className="ems-settings-page">
+      <PageHeader
+        title="Impostazioni EMS"
+        subtitle="Configurazione live del motore decisionale ESP32: modalità, corrente batteria e stagionalità"
+        badges={
+          <>
+            <span className={`chip ${manual.operating_mode === "LIVE" ? "ok" : "warn"}`}>
+              <Cpu size={13} />
+              <span>
+                {manual.operating_mode === "LIVE"
+                  ? manual.live_delegated_native
+                    ? "LIVE · Self-Use Nativo"
+                    : "LIVE · ExtEMS"
+                  : manual.operating_mode || "ESP32"}
+              </span>
+            </span>
+            {!isAdmin && <span className="chip">Sola lettura (Viewer)</span>}
+          </>
+        }
+      />
+
+      {feedback && (
+        <div
+          className="card"
+          role="status"
+          style={{
+            borderColor: feedback.ok ? "rgba(16, 185, 129, 0.5)" : "rgba(239, 68, 68, 0.55)",
+            background: feedback.ok ? "rgba(16, 185, 129, 0.1)" : "rgba(239, 68, 68, 0.1)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            padding: "12px 16px",
+          }}
+        >
+          <span style={{ fontWeight: 600, color: feedback.ok ? "#34d399" : "#f87171" }}>
+            {feedback.text}
+          </span>
+          <button type="button" className="btn" onClick={() => setFeedback(null)} style={{ padding: "4px 8px" }}>
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
+      {policyQuery.isLoading || !form ? (
+        <div className="card">Lettura configurazione corrente dall'ESP32...</div>
+      ) : policyQuery.error ? (
+        <div className="card" role="alert">
+          Impossibile leggere la configurazione dall'ESP32:{" "}
+          {policyQuery.error instanceof Error ? policyQuery.error.message : "Errore di rete"}
+        </div>
+      ) : (
+        <>
+          {/* 1. MODALITÀ & STRATEGIA */}
+          <section className="card">
+            <div className="card-header">
+              <div>
+                <h2 className="card-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <Sliders size={17} />
+                  <span>1. Modalità operativa &amp; Strategia</span>
+                </h2>
+                <p className="card-sub">Scegli come l'ESP32 e l'inverter gestiscono i flussi energetici</p>
+              </div>
+              <span className="badge measured">Revisione NVS #{policyQuery.data?.policy?.revision ?? "-"}</span>
+            </div>
+
+            <div className="ems-mode-grid">
+              {MODE_OPTIONS.map((opt) => {
+                const selected = activePreset === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    disabled={!isAdmin}
+                    onClick={() => applyPreset(opt)}
+                    className={`ems-mode-tile ${selected ? "selected" : ""}`}
+                    style={{ ["--tile-accent" as string]: opt.accent }}
+                  >
+                    <div className="ems-mode-tile-head">
+                      <span className="ems-mode-dot" />
+                      <strong>{opt.label}</strong>
+                      {selected && <Check size={15} style={{ marginLeft: "auto", color: opt.accent }} />}
+                    </div>
+                    <p>{opt.desc}</p>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* 1a. OPZIONI DINAMICHE CHARGE FIRST */}
+            {showChargeFirstOptions && (
+              <div className="ems-subpanel">
+                <div className="ems-subpanel-title">
+                  <Zap size={15} style={{ color: "#c084fc" }} />
+                  <span>Comportamento in Charge First</span>
+                </div>
+                <div className="ems-choice-row">
+                  <button
+                    type="button"
+                    disabled={!isAdmin}
+                    className={`ems-choice-btn ${form.surplus_only === 0 ? "active" : ""}`}
+                    onClick={() => updateField("surplus_only", 0)}
+                  >
+                    <strong>Tutta la produzione FV in batteria</strong>
+                    <span>Il 100% del fotovoltaico netto carica la batteria; la casa preleva dalla rete.</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!isAdmin}
+                    className={`ems-choice-btn ${form.surplus_only === 1 ? "active" : ""}`}
+                    onClick={() => {
+                      updateField("surplus_only", 1);
+                      if (form.grid_charge === 1) updateField("grid_charge", 0);
+                    }}
+                  >
+                    <strong>Solo surplus FV in batteria</strong>
+                    <span>Il fotovoltaico copre prima i consumi di casa; solo l'eccedenza va in batteria (scarica bloccata).</span>
+                  </button>
+                </div>
+
+                {form.surplus_only === 0 && (
+                  <label className="ems-toggle-row" style={{ marginTop: 10 }}>
+                    <input
+                      type="checkbox"
+                      checked={form.grid_charge === 1}
+                      disabled={!isAdmin}
+                      onChange={(e) => updateField("grid_charge", e.target.checked ? 1 : 0)}
+                    />
+                    <span>
+                      <strong>Consenti ricarica dalla rete AC</strong>
+                      <small style={{ display: "block", color: "var(--text-muted)" }}>
+                        Disattivato di default: mantiene il prelievo di rete allineato al solo consumo casa.
+                      </small>
+                    </span>
+                  </label>
+                )}
+              </div>
+            )}
+          </section>
+
+          {/* 2 & 3. AMPERE RICARICA & SOC MINIMO */}
+          <section className="grid-2">
+            <article className="card">
+              <div className="card-header">
+                <h2 className="card-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <BatteryCharging size={17} />
+                  <span>2. Corrente Massima di Ricarica</span>
+                </h2>
+                <span className="chip ok mono">{form.charge_a} A</span>
+              </div>
+
+              <div className="ems-slider-block">
+                <div className="ems-slider-top">
+                  <span>Limite ampere batteria (BMS / Inverter)</span>
+                  <strong className="mono" style={{ color: "var(--accent-teal)" }}>
+                    {form.charge_a} A · ~{Math.round(form.charge_a * 51.2)} W
+                  </strong>
+                </div>
+                <input
+                  type="range"
+                  className="ems-range"
+                  min={5}
+                  max={50}
+                  step={1}
+                  value={form.charge_a}
+                  disabled={!isAdmin}
+                  onChange={(e) => updateField("charge_a", Number(e.target.value))}
+                />
+                <div className="ems-slider-scale mono">
+                  <span>5 A (256 W)</span>
+                  <span>25 A (1,28 kW)</span>
+                  <span>50 A (2,56 kW)</span>
+                </div>
+              </div>
+
+              <div className="ems-slider-block" style={{ marginTop: 18 }}>
+                <div className="ems-slider-top">
+                  <span>SOC Target massimo di carica</span>
+                  <strong className="mono" style={{ color: "#38bdf8" }}>{form.soc_target}%</strong>
+                </div>
+                <input
+                  type="range"
+                  className="ems-range"
+                  min={70}
+                  max={100}
+                  step={1}
+                  value={form.soc_target}
+                  disabled={!isAdmin}
+                  onChange={(e) => updateField("soc_target", Number(e.target.value))}
+                />
+                <div className="ems-slider-scale mono">
+                  <span>70%</span>
+                  <span>85%</span>
+                  <span>100%</span>
+                </div>
+              </div>
+            </article>
+
+            <article className="card">
+              <div className="card-header">
+                <h2 className="card-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <ShieldAlert size={17} />
+                  <span>3. Soglie SOC Minimo (Riserva)</span>
+                </h2>
+                <span className="chip mono">
+                  {form.auto_season === 1 ? `Est ${form.summer_soc_min}% / Inv ${form.winter_soc_min}%` : `${form.soc_min}%`}
+                </span>
+              </div>
+
+              {form.auto_season === 1 ? (
+                <>
+                  <div className="ems-slider-block">
+                    <div className="ems-slider-top">
+                      <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <Sun size={14} style={{ color: "#f59e0b" }} />
+                        SOC Min Primavera / Estate
+                      </span>
+                      <strong className="mono" style={{ color: "#fbbf24" }}>{form.summer_soc_min}%</strong>
+                    </div>
+                    <input
+                      type="range"
+                      className="ems-range"
+                      min={5}
+                      max={50}
+                      step={1}
+                      value={form.summer_soc_min}
+                      disabled={!isAdmin}
+                      onChange={(e) => updateField("summer_soc_min", Number(e.target.value))}
+                    />
+                    <div className="ems-slider-scale mono">
+                      <span>5%</span>
+                      <span>20%</span>
+                      <span>50%</span>
+                    </div>
+                  </div>
+
+                  <div className="ems-slider-block" style={{ marginTop: 18 }}>
+                    <div className="ems-slider-top">
+                      <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <Snowflake size={14} style={{ color: "#38bdf8" }} />
+                        SOC Min Autunno / Inverno
+                      </span>
+                      <strong className="mono" style={{ color: "#38bdf8" }}>{form.winter_soc_min}%</strong>
+                    </div>
+                    <input
+                      type="range"
+                      className="ems-range"
+                      min={10}
+                      max={60}
+                      step={1}
+                      value={form.winter_soc_min}
+                      disabled={!isAdmin}
+                      onChange={(e) => updateField("winter_soc_min", Number(e.target.value))}
+                    />
+                    <div className="ems-slider-scale mono">
+                      <span>10%</span>
+                      <span>25%</span>
+                      <span>60%</span>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <div className="ems-slider-block">
+                  <div className="ems-slider-top">
+                    <span>SOC Minimo fisso (tutto l'anno)</span>
+                    <strong className="mono" style={{ color: "var(--accent-teal)" }}>{form.soc_min}%</strong>
+                  </div>
+                  <input
+                    type="range"
+                    className="ems-range"
+                    min={5}
+                    max={80}
+                    step={1}
+                    value={form.soc_min}
+                    disabled={!isAdmin}
+                    onChange={(e) => updateField("soc_min", Number(e.target.value))}
+                  />
+                  <div className="ems-slider-scale mono">
+                    <span>5%</span>
+                    <span>20%</span>
+                    <span>80%</span>
+                  </div>
+                </div>
+              )}
+            </article>
+          </section>
+
+          {/* 4. STRATEGIA STAGIONALITÀ */}
+          <section className="card">
+            <div className="card-header">
+              <div>
+                <h2 className="card-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <CalendarRange size={17} />
+                  <span>4. Strategia Stagionalità &amp; Motore Predittivo</span>
+                </h2>
+                <p className="card-sub">
+                  Ricarica modulata dolce in Primavera/Estate e priorità Charge First anti-sbilanciamento in Autunno/Inverno
+                </p>
+              </div>
+              <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
+                <label className="ems-switch-pill">
+                  <input
+                    type="checkbox"
+                    checked={form.predictive === 1}
+                    disabled={!isAdmin}
+                    onChange={(e) => updateField("predictive", e.target.checked ? 1 : 0)}
+                  />
+                  <span>Predittivo {form.predictive === 1 ? "ON" : "OFF"}</span>
+                </label>
+                <label className="ems-switch-pill">
+                  <input
+                    type="checkbox"
+                    checked={form.auto_season === 1}
+                    disabled={!isAdmin}
+                    onChange={(e) => updateField("auto_season", e.target.checked ? 1 : 0)}
+                  />
+                  <span>Stagione Auto {form.auto_season === 1 ? "ON" : "OFF"}</span>
+                </label>
+              </div>
+            </div>
+
+            <div className="grid-2" style={{ marginTop: 12 }}>
+              {/* 4a. PRIMAVERA / ESTATE */}
+              <div className="ems-season-box ems-season-summer">
+                <div className="ems-season-head">
+                  <Sun size={18} style={{ color: "#fbbf24" }} />
+                  <div>
+                    <strong>Primavera / Estate · Ricarica Modulata</strong>
+                    <small>Modula automaticamente gli ampere per raggiungere il {form.soc_target}% entro l'orario target</small>
+                  </div>
+                </div>
+
+                <div style={{ display: "grid", gap: 14, marginTop: 14 }}>
+                  <label className="ems-field-row">
+                    <span>Orario Target 100%</span>
+                    <input
+                      type="time"
+                      className="input-field mono"
+                      style={{ width: 130 }}
+                      value={minsToTimeStr(form.deadline_minute)}
+                      disabled={!isAdmin}
+                      onChange={(e) => updateField("deadline_minute", timeStrToMins(e.target.value))}
+                    />
+                  </label>
+
+                  <div className="ems-slider-block">
+                    <div className="ems-slider-top">
+                      <span>Anticipo finestra di recupero</span>
+                      <strong className="mono">{form.anticipation_min} min</strong>
+                    </div>
+                    <input
+                      type="range"
+                      className="ems-range"
+                      min={0}
+                      max={60}
+                      step={5}
+                      value={form.anticipation_min}
+                      disabled={!isAdmin}
+                      onChange={(e) => updateField("anticipation_min", Number(e.target.value))}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* 4b. AUTUNNO / INVERNO */}
+              <div className="ems-season-box ems-season-winter">
+                <div className="ems-season-head">
+                  <Snowflake size={18} style={{ color: "#38bdf8" }} />
+                  <div>
+                    <strong>Autunno / Inverno · Priorità Charge First</strong>
+                    <small>Porta la batteria al 100% + bilanciamento BMS per evitare sbilanciamenti celle</small>
+                  </div>
+                </div>
+
+                <div style={{ display: "grid", gap: 14, marginTop: 14 }}>
+                  <div className="ems-slider-block">
+                    <div className="ems-slider-top">
+                      <span>Soglia giornata poco sole (attiva Charge First)</span>
+                      <strong className="mono">{form.low_sun_kwh} kWh</strong>
+                    </div>
+                    <input
+                      type="range"
+                      className="ems-range"
+                      min={0}
+                      max={25}
+                      step={1}
+                      value={form.low_sun_kwh}
+                      disabled={!isAdmin}
+                      onChange={(e) => updateField("low_sun_kwh", Number(e.target.value))}
+                    />
+                  </div>
+
+                  <div className="ems-slider-block">
+                    <div className="ems-slider-top">
+                      <span>Mantenimento al 100% (bilanciamento BMS)</span>
+                      <strong className="mono">{Math.max(1, Math.round(form.full_hold_s / 60))} min</strong>
+                    </div>
+                    <input
+                      type="range"
+                      className="ems-range"
+                      min={1}
+                      max={30}
+                      step={1}
+                      value={Math.max(1, Math.round(form.full_hold_s / 60))}
+                      disabled={!isAdmin}
+                      onChange={(e) => updateField("full_hold_s", Number(e.target.value) * 60)}
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* 4c. DATE DI CAMBIO MODALITÀ */}
+            <div className="ems-subpanel" style={{ marginTop: 14 }}>
+              <div className="ems-subpanel-title">
+                <CalendarRange size={15} style={{ color: "var(--accent-teal)" }} />
+                <span>Date di cambio modalità stagionale</span>
+              </div>
+              <div className="grid-2" style={{ marginTop: 10 }}>
+                <div className="ems-date-picker">
+                  <span className="ems-date-label">
+                    <Snowflake size={13} style={{ color: "#38bdf8" }} /> Inizio Autunno / Inverno
+                  </span>
+                  <div className="ems-date-selects">
+                    <select
+                      className="input-field"
+                      disabled={!isAdmin}
+                      value={winterStartParts.day}
+                      onChange={(e) => updateField("winter_start", joinMmDd(winterStartParts.month, Number(e.target.value)))}
+                    >
+                      {Array.from({ length: DAYS_IN_MONTH[winterStartParts.month - 1] }, (_, i) => i + 1).map((d) => (
+                        <option key={d} value={d}>{d}</option>
+                      ))}
+                    </select>
+                    <select
+                      className="input-field"
+                      disabled={!isAdmin}
+                      value={winterStartParts.month}
+                      onChange={(e) => updateField("winter_start", joinMmDd(Number(e.target.value), winterStartParts.day))}
+                    >
+                      {MONTHS_IT.map((name, idx) => (
+                        <option key={name} value={idx + 1}>{name}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="ems-date-picker">
+                  <span className="ems-date-label">
+                    <Sun size={13} style={{ color: "#fbbf24" }} /> Fine Inverno / Inizio Primavera-Estate
+                  </span>
+                  <div className="ems-date-selects">
+                    <select
+                      className="input-field"
+                      disabled={!isAdmin}
+                      value={winterEndParts.day}
+                      onChange={(e) => updateField("winter_end", joinMmDd(winterEndParts.month, Number(e.target.value)))}
+                    >
+                      {Array.from({ length: DAYS_IN_MONTH[winterEndParts.month - 1] }, (_, i) => i + 1).map((d) => (
+                        <option key={d} value={d}>{d}</option>
+                      ))}
+                    </select>
+                    <select
+                      className="input-field"
+                      disabled={!isAdmin}
+                      value={winterEndParts.month}
+                      onChange={(e) => updateField("winter_end", joinMmDd(Number(e.target.value), winterEndParts.day))}
+                    >
+                      {MONTHS_IT.map((name, idx) => (
+                        <option key={name} value={idx + 1}>{name}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* BARRA AZIONI STICKY */}
+          {isAdmin && (
+            <section className="card ems-action-bar">
+              <div>
+                <strong>
+                  {changes.length === 0
+                    ? "Nessuna modifica in sospeso"
+                    : `${changes.length} ${changes.length === 1 ? "parametro modificato" : "parametri modificati"}`}
+                </strong>
+                <p className="card-sub">
+                  Le modifiche vengono applicate immediatamente alla NVS dell'ESP32 solo dopo conferma.
+                </p>
+              </div>
+              <div style={{ display: "flex", gap: 10 }}>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={changes.length === 0 || saveMutation.isPending}
+                  onClick={() => {
+                    if (initial) setForm(initial);
+                    setFeedback(null);
+                  }}
+                >
+                  <RotateCcw size={14} />
+                  <span>Annulla modifiche</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn primary"
+                  disabled={changes.length === 0 || saveMutation.isPending}
+                  onClick={() => setConfirmOpen(true)}
+                >
+                  <Send size={14} />
+                  <span>Invia settings all'ESP32</span>
+                </button>
+              </div>
+            </section>
+          )}
+        </>
+      )}
+
+      {/* MODALE DI CONFERMA OBBLIGATORIA */}
+      {confirmOpen && (
+        <div className="ems-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="ems-confirm-title">
+          <div className="ems-modal-card">
+            <div className="ems-modal-head">
+              <AlertTriangle size={22} style={{ color: "#fbbf24" }} />
+              <div>
+                <h3 id="ems-confirm-title">Invio settings EMS — Sei sicuro?</h3>
+                <p className="card-sub">
+                  Stai per trasmettere le seguenti modifiche direttamente all'ESP32 ({changes.length}):
+                </p>
+              </div>
+            </div>
+
+            <div className="ems-diff-list">
+              {changes.map((c) => (
+                <div key={c.key} className="ems-diff-row">
+                  <span className="ems-diff-label">{FIELD_LABELS[c.key]}</span>
+                  <span className="ems-diff-vals mono">
+                    <span className="ems-diff-old">{formatDiffVal(c.key, c.before)}</span>
+                    <span>→</span>
+                    <strong className="ems-diff-new">{formatDiffVal(c.key, c.after)}</strong>
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            <div className="ems-modal-actions">
+              <button
+                type="button"
+                className="btn"
+                disabled={saveMutation.isPending}
+                onClick={() => setConfirmOpen(false)}
+              >
+                NO, Annulla
+              </button>
+              <button
+                type="button"
+                className="btn primary"
+                disabled={saveMutation.isPending}
+                onClick={confirmAndSend}
+              >
+                {saveMutation.isPending ? "Invio in corso..." : "SÌ, Invia all'ESP32"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

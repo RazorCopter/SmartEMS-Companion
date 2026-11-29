@@ -171,9 +171,9 @@ export function EmeraldAppShell({ user, system, theme, onToggleTheme, onLogout }
               <div className="em-shadow-box" role="note">
                 <div className="em-shadow-box-title">
                   <ShieldCheck size={14} aria-hidden="true" />
-                  <span>COMPANION · SOLA LETTURA</span>
+                  <span>COMPANION · GESTIONE EMS</span>
                 </div>
-                <div className="em-shadow-box-sub">Monitoraggio e storico dell’impianto</div>
+                <div className="em-shadow-box-sub">Monitoraggio, storico e controllo parametri</div>
               </div>
             </>
           )}

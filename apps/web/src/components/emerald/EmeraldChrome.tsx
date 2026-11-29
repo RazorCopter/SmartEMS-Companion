@@ -7,7 +7,7 @@ export function EmeraldStatusPill({
   label,
   title,
 }: {
-  tone?: "ok" | "warn" | "err" | "shadow" | "info" | "neutral";
+  tone?: "ok" | "warn" | "err" | "shadow" | "info" | "violet" | "cyan" | "neutral";
   label: string;
   title?: string;
 }) {

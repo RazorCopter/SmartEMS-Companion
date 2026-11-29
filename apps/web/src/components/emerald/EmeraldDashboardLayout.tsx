@@ -20,6 +20,7 @@ interface Props {
   vm: DashboardViewModels;
   chartRange: LiveChartRange;
   onChangeChartRange: (range: LiveChartRange) => void;
+  emsPolicy?: { surplus_only?: number; grid_charge?: number } | null;
 }
 
 function formatStartedAtLabel(iso: string | null | undefined, startedToday: boolean, tz: string): string {
@@ -30,7 +31,7 @@ function formatStartedAtLabel(iso: string | null | undefined, startedToday: bool
   return `Attivo dal ${d} alle ${hm}`;
 }
 
-export function EmeraldDashboardLayout({ vm, chartRange, onChangeChartRange }: Props) {
+export function EmeraldDashboardLayout({ vm, chartRange, onChangeChartRange, emsPolicy }: Props) {
   const [sysDrawerOpen, setSysDrawerOpen] = useState(false);
 
   const tel = vm.telemetry;
@@ -58,10 +59,38 @@ export function EmeraldDashboardLayout({ vm, chartRange, onChangeChartRange }: P
 
   const espStatus = espControlStatus(vm.system.components.aux1);
   const auxDetail = vm.system.components.aux1?.detail;
-  const headerStrategyLabel =
-    auxDetail?.operating_mode === "SHADOW" || auxDetail?.live_delegated_native === true
-      ? "Self-Use nativo"
-      : vm.decision.effectiveStrategyLabel;
+  const isNativeSelfUse =
+    auxDetail?.operating_mode === "SHADOW" || auxDetail?.live_delegated_native === true;
+
+  let headerStrategyLabel = vm.decision.effectiveStrategyLabel;
+  let headerStrategyTone: "ok" | "warn" | "err" | "shadow" | "info" | "violet" | "cyan" | "neutral" = "info";
+  let headerStrategyTitle: string | undefined;
+
+  if (isNativeSelfUse) {
+    headerStrategyLabel = "Self-Use nativo";
+    headerStrategyTone = "info";
+    headerStrategyTitle = "Regolazione autoconsumo delegata al controller hardware interno dell'inverter Afore";
+  } else if (
+    vm.raw.decision?.effective_strategy === "CHARGE_FIRST" ||
+    vm.decision.effectiveStrategyLabel === "Charge First"
+  ) {
+    if (emsPolicy?.grid_charge === 1) {
+      headerStrategyLabel = "Charge First · + Rete";
+      headerStrategyTone = "warn";
+      headerStrategyTitle = "Ricarica prioritaria batteria con integrazione da rete attiva";
+    } else if (emsPolicy?.surplus_only === 1) {
+      headerStrategyLabel = "Charge First · Solo surplus";
+      headerStrategyTone = "cyan";
+      headerStrategyTitle = "Carica batteria solo con l'eccedenza fotovoltaica (PV − Carichi), mantenendo la rete ~0 W";
+    } else if (emsPolicy?.surplus_only === 0) {
+      headerStrategyLabel = "Charge First · Tutto FV";
+      headerStrategyTone = "violet";
+      headerStrategyTitle = "Indirizza tutta la produzione fotovoltaica in batteria fino al target SOC";
+    } else {
+      headerStrategyLabel = "Charge First";
+      headerStrategyTone = "violet";
+    }
+  }
 
   return (
     <div className="em-dashboard" data-ui-template="emerald">
@@ -78,7 +107,7 @@ export function EmeraldDashboardLayout({ vm, chartRange, onChangeChartRange }: P
               <strong>{fmtTime(vm.generatedAt, vm.timezone)}</strong>
             </span>
             <EmeraldStatusPill tone={vm.telStateClass} label={telStateLabel} />
-            <EmeraldStatusPill tone="info" label={headerStrategyLabel} />
+            <EmeraldStatusPill tone={headerStrategyTone} label={headerStrategyLabel} title={headerStrategyTitle} />
             <EmeraldStatusPill tone={espStatus.pillTone} label={espStatus.modeLabel} />
           </>
         }

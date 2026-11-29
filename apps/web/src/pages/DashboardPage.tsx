@@ -37,6 +37,14 @@ export function DashboardPage() {
     refetchInterval: 30000,
   });
 
+  const { data: emsPolicyData } = useQuery({
+    queryKey: ["esp32-ems-policy"],
+    queryFn: () => apiFetch<{ policy: { surplus_only?: number; grid_charge?: number } }>("/api/v1/ems/policy"),
+    refetchInterval: 30000,
+    staleTime: 10000,
+    retry: false,
+  });
+
   const vm = useMemo(() => {
     if (!live) return null;
     return buildDashboardViewModels(live, hist?.series ?? [], chartPalette, chartRange);
@@ -66,6 +74,7 @@ export function DashboardPage() {
             vm={vm}
             chartRange={chartRange}
             onChangeChartRange={setChartRange}
+            emsPolicy={emsPolicyData?.policy ?? null}
           />
         </Suspense>
       </ThemeErrorBoundary>

@@ -25,6 +25,7 @@ import {
 import type { AuthUser } from "../../lib/api";
 
 export interface ShellSystemStatus {
+  grid_batt_skew_ms?: number | null;
   components?: Record<string, { status: string; detail?: Record<string, unknown> }>;
 }
 
@@ -92,6 +93,7 @@ export function EmeraldAppShell({ user, system, theme, onToggleTheme, onLogout }
   const espStatus = comps.esp32?.status;
   const mqttStatus = comps.mqtt?.status;
   const haStatus = comps.home_assistant?.status;
+  const skewMs = typeof system?.grid_batt_skew_ms === "number" ? system.grid_batt_skew_ms : null;
   const anyOffline = Object.values(comps).some((c) => c?.status === "offline");
 
   return (
@@ -177,6 +179,18 @@ export function EmeraldAppShell({ user, system, theme, onToggleTheme, onLogout }
                     <span>Home Assistant</span>
                   </span>
                   <span className="em-conn-meta">{statusLabel(haStatus)}</span>
+                </div>
+                <div className="em-conn-row" title="Differenza temporale tra misura Rete e Batteria (grid_batt_skew_ms)">
+                  <span className="conn-left">
+                    <span
+                      className={dotClass(
+                        skewMs == null ? undefined : skewMs <= 250 ? "online" : skewMs <= 1000 ? "degraded" : "offline",
+                      )}
+                      aria-hidden="true"
+                    />
+                    <span>Latenza EMS</span>
+                  </span>
+                  <span className="em-conn-meta mono">{skewMs != null ? `${skewMs} ms` : "N/D"}</span>
                 </div>
               </div>
 

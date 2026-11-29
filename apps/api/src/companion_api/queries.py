@@ -351,11 +351,26 @@ async def get_system_status(session: AsyncSession, device_id: str) -> dict[str, 
         if aux_detail.get("modbus_write_count") is not None
         else (esp_detail.get("modbus_write_count") or 0)
     )
+    latest_quality = (
+        await session.execute(
+            select(TelemetryRaw.quality_json)
+            .where(TelemetryRaw.device_id == device_id)
+            .order_by(TelemetryRaw.ts.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    grid_batt_skew_ms: int | None = None
+    if isinstance(latest_quality, dict):
+        g_age = (latest_quality.get("grid_w") or {}).get("age_ms")
+        b_age = (latest_quality.get("battery_w") or {}).get("age_ms")
+        if isinstance(g_age, (int, float)) and isinstance(b_age, (int, float)):
+            grid_batt_skew_ms = int(abs(round(g_age) - round(b_age)))
     return {
         "device_id": device_id,
         "operating_mode": operating_mode,
         "executed": executed,
         "modbus_write_count": modbus_writes,
+        "grid_batt_skew_ms": grid_batt_skew_ms,
         "firmware_version": device.firmware_version if device else None,
         "last_seen_at": device.last_seen_at.isoformat() if (device and device.last_seen_at) else None,
         "components": components,

@@ -82,12 +82,145 @@ function QualityMicroGlyph({ cx, cy, kind }: { cx: number; cy: number; kind: Qua
   );
 }
 
+interface SourceShare {
+  id: "pv" | "batt" | "grid";
+  color: string;
+  share: number;
+}
+
+function normalizeSourceMix(raw: Array<{ id: "pv" | "batt" | "grid"; color: string; w: number }>): SourceShare[] {
+  const positive = raw.filter((s) => s.w > 0);
+  if (positive.length === 0) return [];
+  const total = positive.reduce((acc, s) => acc + s.w, 0);
+  if (total <= 0) return [];
+  let filtered = positive
+    .map((s) => ({ id: s.id, color: s.color, share: s.w / total }))
+    .filter((s) => s.share >= 0.05);
+  if (filtered.length === 0) {
+    const top = positive.reduce((a, b) => (b.w > a.w ? b : a));
+    return [{ id: top.id, color: top.color, share: 1 }];
+  }
+  const sum = filtered.reduce((acc, s) => acc + s.share, 0);
+  filtered = filtered.map((s) => ({ ...s, share: s.share / sum }));
+  return filtered;
+}
+
+function buildParticleColors(sources: SourceShare[], fallback: string): string[] {
+  if (sources.length === 0) return [fallback, fallback, fallback];
+  if (sources.length === 1) return [sources[0].color, sources[0].color, sources[0].color];
+  if (sources.length === 2) {
+    const [a, b] = sources[0].share >= sources[1].share ? [sources[0], sources[1]] : [sources[1], sources[0]];
+    if (a.share >= 0.68) return [a.color, b.color, a.color, a.color];
+    return [a.color, b.color, a.color, b.color];
+  }
+  // 3 active sources: cycle all three
+  return sources.map((s) => s.color);
+}
+
+function buildGradientStops(sources: SourceShare[]): Array<{ offset: string; color: string }> {
+  if (sources.length === 0) return [];
+  if (sources.length === 1) {
+    return [
+      { offset: "0%", color: sources[0].color },
+      { offset: "100%", color: sources[0].color },
+    ];
+  }
+  if (sources.length === 2) {
+    const splitPct = Math.round(sources[0].share * 100);
+    const lo = Math.max(15, splitPct - 18);
+    const hi = Math.min(85, splitPct + 18);
+    return [
+      { offset: "0%", color: sources[0].color },
+      { offset: `${lo}%`, color: sources[0].color },
+      { offset: `${hi}%`, color: sources[1].color },
+      { offset: "100%", color: sources[1].color },
+    ];
+  }
+  const p1 = Math.round(sources[0].share * 100);
+  const p2 = Math.min(92, p1 + Math.round(sources[1].share * 100));
+  return [
+    { offset: "0%", color: sources[0].color },
+    { offset: `${Math.max(12, p1)}%`, color: sources[1].color },
+    { offset: `${Math.max(p1 + 12, p2)}%`, color: sources[2].color },
+    { offset: "100%", color: sources[2].color },
+  ];
+}
+
+function HomeSourceAura({
+  cx,
+  cy,
+  r,
+  sources,
+  active,
+  blurFilterId,
+  ringGradId,
+  scale = 1,
+}: {
+  cx: number;
+  cy: number;
+  r: number;
+  sources: SourceShare[];
+  active: boolean;
+  blurFilterId: string;
+  ringGradId: string;
+  scale?: number;
+}) {
+  if (!active || sources.length === 0) return null;
+
+  // Directional offsets matching where each source approaches Casa from
+  const offsets: Record<"pv" | "batt" | "grid", [number, number]> = {
+    pv: [-6 * scale, -7 * scale],
+    batt: [-6 * scale, 7 * scale],
+    grid: [-8 * scale, 0],
+  };
+
+  const single = sources.length === 1;
+  const ringStroke = single ? sources[0].color : `url(#${ringGradId})`;
+
+  return (
+    <g pointerEvents="none" aria-hidden="true">
+      {/* Soft blurred multi-source aura lobes behind Casa node */}
+      <g filter={`url(#${blurFilterId})`} className="em-jarvis-pulse">
+        {sources.map((src) => {
+          const [ox, oy] = single ? [0, 0] : offsets[src.id];
+          const lobeR = r + (14 + src.share * 8) * scale;
+          const lobeOpacity = single ? 0.34 : 0.2 + src.share * 0.34;
+          return (
+            <circle
+              key={src.id}
+              cx={cx + ox}
+              cy={cy + oy}
+              r={lobeR}
+              fill={src.color}
+              opacity={Number(lobeOpacity.toFixed(2))}
+            />
+          );
+        })}
+      </g>
+
+      {/* Subtle outer halo ring reflecting the active source color(s) */}
+      <circle
+        cx={cx}
+        cy={cy}
+        r={r + 4.5 * scale}
+        fill="none"
+        stroke={ringStroke}
+        strokeWidth={2.4 * scale}
+        opacity={0.55}
+      />
+    </g>
+  );
+}
+
 function RadialFlowTrack({
   id,
   path,
   active,
   reverse,
   color,
+  gradientId,
+  particleColors,
+  glowFilterId = "em-particle-glow",
   watts,
   deadband,
   dashed = false,
@@ -97,6 +230,9 @@ function RadialFlowTrack({
   active: boolean;
   reverse?: boolean;
   color: string;
+  gradientId?: string;
+  particleColors?: string[];
+  glowFilterId?: string;
   watts: number | null;
   deadband: number;
   dashed?: boolean;
@@ -104,6 +240,9 @@ function RadialFlowTrack({
   const width = flowStrokeWidth(watts, deadband);
   const dur = flowSpeedSeconds(watts, deadband);
   const durNum = parseFloat(dur);
+  const strokePaint = gradientId ? `url(#${gradientId})` : color;
+  const pColors = particleColors && particleColors.length > 0 ? particleColors : [color, color, color];
+  const pCount = pColors.length;
 
   return (
     <g>
@@ -115,10 +254,10 @@ function RadialFlowTrack({
         <path
           d={path}
           fill="none"
-          stroke={color}
+          stroke={strokePaint}
           strokeWidth={width + 4.5}
           strokeLinecap="round"
-          opacity="0.14"
+          opacity="0.16"
         />
       )}
 
@@ -127,11 +266,11 @@ function RadialFlowTrack({
         id={id}
         d={path}
         fill="none"
-        stroke={active ? color : "var(--missing-grey)"}
+        stroke={active ? strokePaint : "var(--missing-grey)"}
         strokeWidth={active ? 1.8 : 1.5}
         strokeLinecap="round"
         strokeDasharray={dashed ? "5 5" : undefined}
-        opacity={active ? 0.55 : 0.25}
+        opacity={active ? 0.58 : 0.25}
       />
 
       {/* Animated energy pulse stream along track */}
@@ -139,7 +278,7 @@ function RadialFlowTrack({
         <path
           d={path}
           fill="none"
-          stroke={color}
+          stroke={strokePaint}
           strokeWidth={Math.max(2, width * 0.65)}
           strokeLinecap="round"
           strokeDasharray="6 14"
@@ -152,12 +291,12 @@ function RadialFlowTrack({
       {/* Glowing plasma particles with white-hot core */}
       {active && (
         <g className="flow-motion">
-          {[0, 1, 2].map((idx) => (
+          {pColors.map((pColor, idx) => (
             <g key={idx}>
-              <circle r={idx === 0 ? 4.6 : 3.6} fill={color} opacity={idx === 0 ? 0.78 : 0.55} filter="url(#em-particle-glow)">
+              <circle r={idx === 0 ? 4.6 : 3.7} fill={pColor} opacity={idx === 0 ? 0.82 : 0.64} filter={`url(#${glowFilterId})`}>
                 <animateMotion
                   dur={dur}
-                  begin={`-${((durNum * idx) / 3).toFixed(2)}s`}
+                  begin={`-${((durNum * idx) / pCount).toFixed(2)}s`}
                   repeatCount="indefinite"
                   keyPoints={reverse ? "1;0" : "0;1"}
                   keyTimes="0;1"
@@ -169,7 +308,7 @@ function RadialFlowTrack({
               <circle r={idx === 0 ? 2.1 : 1.6} fill="#ffffff" opacity="0.95">
                 <animateMotion
                   dur={dur}
-                  begin={`-${((durNum * idx) / 3).toFixed(2)}s`}
+                  begin={`-${((durNum * idx) / pCount).toFixed(2)}s`}
                   repeatCount="indefinite"
                   keyPoints={reverse ? "1;0" : "0;1"}
                   keyTimes="0;1"
@@ -428,6 +567,61 @@ export function EmeraldEnergyMonitor({
     Math.abs(flow.pv ?? 0) + Math.abs(flow.load ?? 0) + Math.abs(flow.batt ?? 0) + Math.abs(flow.grid ?? 0);
   const jarvisIntensity = Math.min(1, 0.48 + (totalFlowW / 4500) * 0.52);
 
+  // Source-colored flows & dynamic House aura (use >= 30 W deadband so minor BMS standby doesn't tint 100% solar)
+  const sourceDeadband = Math.max(30, deadbandW);
+  const pvSupply = !flow.isStale && (flow.pv ?? 0) > sourceDeadband ? (flow.pv ?? 0) : 0;
+  const battSupply = !flow.isStale && (flow.batt ?? 0) < -sourceDeadband ? Math.abs(flow.batt ?? 0) : 0;
+  const gridSupply = !flow.isStale && (flow.grid ?? 0) > sourceDeadband ? (flow.grid ?? 0) : 0;
+
+  // House branch: mix of all active energy sources feeding the AC bus
+  const homeSources = flow.loadActive
+    ? normalizeSourceMix([
+        { id: "pv", color: "var(--pv-color)", w: pvSupply },
+        { id: "batt", color: "var(--battery-color)", w: battSupply },
+        { id: "grid", color: "var(--grid-color)", w: gridSupply },
+      ])
+    : [];
+  const homeFlowColor = homeSources.length === 1 ? homeSources[0].color : flow.loadColor;
+  const homeFlowMulti = homeSources.length >= 2;
+  const homeParticleColors = buildParticleColors(homeSources, homeFlowColor);
+  const homeGradStops = buildGradientStops(homeSources);
+
+  // Grid branch: Import = Grid blue; Export = source exporting (PV yellow, or Battery green, or mix)
+  const gridExportSources = flow.gridExport
+    ? normalizeSourceMix([
+        { id: "pv", color: "var(--pv-color)", w: pvSupply },
+        { id: "batt", color: "var(--battery-color)", w: battSupply },
+      ])
+    : [];
+  const gridFlowColor = flow.gridExport
+    ? gridExportSources.length >= 1
+      ? gridExportSources[0].color
+      : "var(--pv-color)"
+    : flow.gridColor;
+  const gridFlowMulti = flow.gridExport && gridExportSources.length >= 2;
+  const gridParticleColors = flow.gridExport
+    ? buildParticleColors(gridExportSources, gridFlowColor)
+    : undefined;
+  const gridGradStops = buildGradientStops(gridExportSources);
+
+  // Battery branch: Discharge = Battery green; Charge = source charging (PV yellow, Grid blue, or mix)
+  const battChargeSources = flow.battCharge
+    ? normalizeSourceMix([
+        { id: "pv", color: "var(--pv-color)", w: pvSupply },
+        { id: "grid", color: "var(--grid-color)", w: gridSupply },
+      ])
+    : [];
+  const battFlowColor = flow.battCharge
+    ? battChargeSources.length >= 1
+      ? battChargeSources[0].color
+      : flow.battColor
+    : flow.battColor;
+  const battFlowMulti = flow.battCharge && battChargeSources.length >= 2;
+  const battParticleColors = flow.battCharge
+    ? buildParticleColors(battChargeSources, battFlowColor)
+    : undefined;
+  const battGradStops = buildGradientStops(battChargeSources);
+
   const onNodeKey = (node: NodeId) => (e: KeyboardEvent<SVGGElement>) => {
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
@@ -494,6 +688,37 @@ export function EmeraldEnergyMonitor({
                 <feMergeNode in="SourceGraphic" />
               </feMerge>
             </filter>
+            <filter id="em-house-aura-blur" x="-100%" y="-100%" width="300%" height="300%">
+              <feGaussianBlur stdDeviation="9" />
+            </filter>
+            {homeFlowMulti && (
+              <>
+                <linearGradient id="em-d-home-grad" gradientUnits="userSpaceOnUse" x1="382" y1="205" x2="496" y2="205">
+                  {homeGradStops.map((s, i) => (
+                    <stop key={i} offset={s.offset} stopColor={s.color} />
+                  ))}
+                </linearGradient>
+                <linearGradient id="em-d-house-ring-grad" gradientUnits="userSpaceOnUse" x1="494" y1="165" x2="574" y2="245">
+                  {homeGradStops.map((s, i) => (
+                    <stop key={i} offset={s.offset} stopColor={s.color} />
+                  ))}
+                </linearGradient>
+              </>
+            )}
+            {gridFlowMulti && (
+              <linearGradient id="em-d-grid-grad" gradientUnits="userSpaceOnUse" x1="278" y1="205" x2="164" y2="205">
+                {gridGradStops.map((s, i) => (
+                  <stop key={i} offset={s.offset} stopColor={s.color} />
+                ))}
+              </linearGradient>
+            )}
+            {battFlowMulti && (
+              <linearGradient id="em-d-batt-grad" gradientUnits="userSpaceOnUse" x1="330" y1="254" x2="330" y2="308">
+                {battGradStops.map((s, i) => (
+                  <stop key={i} offset={s.offset} stopColor={s.color} />
+                ))}
+              </linearGradient>
+            )}
           </defs>
 
           {/* Outer segmented structural guide ring connecting the 4 quadrant arcs */}
@@ -544,7 +769,9 @@ export function EmeraldEnergyMonitor({
             path="M 164 205 C 210 205 244 205 278 205"
             active={flow.gridActive}
             reverse={flow.gridExport}
-            color={flow.gridColor}
+            color={gridFlowColor}
+            gradientId={gridFlowMulti ? "em-d-grid-grad" : undefined}
+            particleColors={gridParticleColors}
             watts={flow.grid}
             deadband={deadbandW}
           />
@@ -552,7 +779,9 @@ export function EmeraldEnergyMonitor({
             id="em-d-home"
             path="M 382 205 C 418 205 452 205 496 205"
             active={flow.loadActive}
-            color={flow.loadColor}
+            color={homeFlowColor}
+            gradientId={homeFlowMulti ? "em-d-home-grad" : undefined}
+            particleColors={homeParticleColors}
             watts={flow.load}
             deadband={deadbandW}
             dashed={flow.loadQualityKind === "derived"}
@@ -562,7 +791,9 @@ export function EmeraldEnergyMonitor({
             path="M 330 254 C 330 272 330 288 330 308"
             active={flow.battActive}
             reverse={flow.battDischarge}
-            color={flow.battColor}
+            color={battFlowColor}
+            gradientId={battFlowMulti ? "em-d-batt-grad" : undefined}
+            particleColors={battParticleColors}
             watts={flow.batt}
             deadband={deadbandW}
           />
@@ -635,6 +866,16 @@ export function EmeraldEnergyMonitor({
           </g>
 
           {/* RIGHT ICONIC CIRCULAR NODE: CASA */}
+          <HomeSourceAura
+            cx={534}
+            cy={205}
+            r={36}
+            sources={homeSources}
+            active={flow.loadActive}
+            blurFilterId="em-house-aura-blur"
+            ringGradId="em-d-house-ring-grad"
+            scale={1}
+          />
           <g
             className={`em-circle-node ${selectedNode === "home" ? "selected" : ""}`}
             role="button"
@@ -782,6 +1023,37 @@ export function EmeraldEnergyMonitor({
                 <feMergeNode in="SourceGraphic" />
               </feMerge>
             </filter>
+            <filter id="em-m-house-aura-blur" x="-100%" y="-100%" width="300%" height="300%">
+              <feGaussianBlur stdDeviation="6.5" />
+            </filter>
+            {homeFlowMulti && (
+              <>
+                <linearGradient id="em-m-home-grad" gradientUnits="userSpaceOnUse" x1="220" y1="180" x2="300" y2="100">
+                  {homeGradStops.map((s, i) => (
+                    <stop key={i} offset={s.offset} stopColor={s.color} />
+                  ))}
+                </linearGradient>
+                <linearGradient id="em-m-house-ring-grad" gradientUnits="userSpaceOnUse" x1="272" y1="44" x2="328" y2="100">
+                  {homeGradStops.map((s, i) => (
+                    <stop key={i} offset={s.offset} stopColor={s.color} />
+                  ))}
+                </linearGradient>
+              </>
+            )}
+            {gridFlowMulti && (
+              <linearGradient id="em-m-grid-grad" gradientUnits="userSpaceOnUse" x1="180" y1="140" x2="180" y2="100">
+                {gridGradStops.map((s, i) => (
+                  <stop key={i} offset={s.offset} stopColor={s.color} />
+                ))}
+              </linearGradient>
+            )}
+            {battFlowMulti && (
+              <linearGradient id="em-m-batt-grad" gradientUnits="userSpaceOnUse" x1="180" y1="220" x2="144" y2="252">
+                {battGradStops.map((s, i) => (
+                  <stop key={i} offset={s.offset} stopColor={s.color} />
+                ))}
+              </linearGradient>
+            )}
           </defs>
 
           <JarvisCoreBackdrop
@@ -799,6 +1071,7 @@ export function EmeraldEnergyMonitor({
             path="M 60 100 C 60 152 108 180 140 180"
             active={flow.pvActive}
             color={flow.pvColor}
+            glowFilterId="em-m-particle-glow"
             watts={flow.pv}
             deadband={deadbandW}
           />
@@ -807,7 +1080,10 @@ export function EmeraldEnergyMonitor({
             path="M 180 100 L 180 140"
             active={flow.gridActive}
             reverse={flow.gridExport}
-            color={flow.gridColor}
+            color={gridFlowColor}
+            gradientId={gridFlowMulti ? "em-m-grid-grad" : undefined}
+            particleColors={gridParticleColors}
+            glowFilterId="em-m-particle-glow"
             watts={flow.grid}
             deadband={deadbandW}
           />
@@ -815,7 +1091,11 @@ export function EmeraldEnergyMonitor({
             id="em-m-home"
             path="M 300 100 C 300 152 252 180 220 180"
             active={flow.loadActive}
-            color={flow.loadColor}
+            reverse={true}
+            color={homeFlowColor}
+            gradientId={homeFlowMulti ? "em-m-home-grad" : undefined}
+            particleColors={homeParticleColors}
+            glowFilterId="em-m-particle-glow"
             watts={flow.load}
             deadband={deadbandW}
             dashed={flow.loadQualityKind === "derived"}
@@ -825,7 +1105,10 @@ export function EmeraldEnergyMonitor({
             path="M 180 220 C 180 236 144 238 144 252"
             active={flow.battActive}
             reverse={flow.battDischarge}
-            color={flow.battColor}
+            color={battFlowColor}
+            gradientId={battFlowMulti ? "em-m-batt-grad" : undefined}
+            particleColors={battParticleColors}
+            glowFilterId="em-m-particle-glow"
             watts={flow.batt}
             deadband={deadbandW}
           />
@@ -880,6 +1163,16 @@ export function EmeraldEnergyMonitor({
           </g>
 
           {/* Top Right: Home Circle */}
+          <HomeSourceAura
+            cx={300}
+            cy={72}
+            r={25}
+            sources={homeSources}
+            active={flow.loadActive}
+            blurFilterId="em-m-house-aura-blur"
+            ringGradId="em-m-house-ring-grad"
+            scale={0.72}
+          />
           <g
             className="em-circle-node"
             role="button"

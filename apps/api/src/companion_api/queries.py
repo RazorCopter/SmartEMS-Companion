@@ -351,20 +351,23 @@ async def get_system_status(session: AsyncSession, device_id: str) -> dict[str, 
         if aux_detail.get("modbus_write_count") is not None
         else (esp_detail.get("modbus_write_count") or 0)
     )
-    latest_quality = (
-        await session.execute(
-            select(TelemetryRaw.quality_json)
-            .where(TelemetryRaw.device_id == device_id)
-            .order_by(TelemetryRaw.ts.desc())
-            .limit(1)
-        )
-    ).scalar_one_or_none()
     grid_batt_skew_ms: int | None = None
-    if isinstance(latest_quality, dict):
-        g_age = (latest_quality.get("grid_w") or {}).get("age_ms")
-        b_age = (latest_quality.get("battery_w") or {}).get("age_ms")
-        if isinstance(g_age, (int, float)) and isinstance(b_age, (int, float)):
-            grid_batt_skew_ms = int(abs(round(g_age) - round(b_age)))
+    try:
+        latest_quality = (
+            await session.execute(
+                select(TelemetrySample.quality_json)
+                .where(TelemetrySample.device_id == device_id)
+                .order_by(TelemetrySample.source_timestamp.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if isinstance(latest_quality, dict):
+            g_age = (latest_quality.get("grid_w") or {}).get("age_ms")
+            b_age = (latest_quality.get("battery_w") or {}).get("age_ms")
+            if isinstance(g_age, (int, float)) and isinstance(b_age, (int, float)):
+                grid_batt_skew_ms = int(abs(round(g_age) - round(b_age)))
+    except Exception:
+        grid_batt_skew_ms = None
     return {
         "device_id": device_id,
         "operating_mode": operating_mode,

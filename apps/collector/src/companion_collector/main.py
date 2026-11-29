@@ -14,6 +14,7 @@ from energy_domain import SecretRedactingFilter, SemComparisonThresholds
 from .config import CollectorSettings
 from .ingestor import IngestionEngine
 from .esp_logs import esp_log_loop
+from .mqtt_publisher import companion_mqtt_publish_loop
 from .rest_client import Esp32ReadOnlyClient
 
 logging.basicConfig(
@@ -51,13 +52,18 @@ async def run_health_server(settings: CollectorSettings, engine: IngestionEngine
     return runner
 
 
-async def mqtt_loop(settings: CollectorSettings, engine: IngestionEngine) -> None:
+async def mqtt_loop(
+    settings: CollectorSettings,
+    engine: IngestionEngine,
+    session_factory: async_sessionmaker,
+) -> None:
     if not settings.mqtt_enabled:
         logger.info("MQTT ingestion disabled via configuration")
         return
 
     base = settings.mqtt_base_topic.rstrip("/")
     sem = settings.mqtt_sem_topic_prefix.rstrip("/")
+    pub_prefix = settings.mqtt_publish_prefix.strip("/") or "companion"
     topics = [
         (f"{base}/availability", 1),
         (f"{base}/telemetry", 0),
@@ -79,6 +85,16 @@ async def mqtt_loop(settings: CollectorSettings, engine: IngestionEngine) -> Non
     while True:
         try:
             tls_ctx = ssl.create_default_context() if settings.mqtt_tls else None
+            will = (
+                aiomqtt.Will(
+                    topic=f"{base}/{pub_prefix}/availability",
+                    payload="offline",
+                    qos=1,
+                    retain=True,
+                )
+                if settings.mqtt_publish_enabled
+                else None
+            )
             async with aiomqtt.Client(
                 hostname=settings.mqtt_host,
                 port=settings.mqtt_port,
@@ -87,6 +103,7 @@ async def mqtt_loop(settings: CollectorSettings, engine: IngestionEngine) -> Non
                 identifier=settings.mqtt_client_id,
                 tls_context=tls_ctx,
                 keepalive=30,
+                will=will,
             ) as client:
                 logger.info("Connected to MQTT broker %s:%s", settings.mqtt_host, settings.mqtt_port)
                 await engine.update_component_health(
@@ -96,13 +113,24 @@ async def mqtt_loop(settings: CollectorSettings, engine: IngestionEngine) -> Non
                 for topic, qos in topics:
                     await client.subscribe(topic, qos=qos)
 
-                async for message in client.messages:
-                    await engine.ingest_mqtt_message(
-                        str(message.topic),
-                        bytes(message.payload),
-                        qos=message.qos,
-                        retain=message.retain,
-                    )
+                pub_task = (
+                    asyncio.create_task(companion_mqtt_publish_loop(client, settings, session_factory))
+                    if settings.mqtt_publish_enabled
+                    else None
+                )
+                try:
+                    async for message in client.messages:
+                        await engine.ingest_mqtt_message(
+                            str(message.topic),
+                            bytes(message.payload),
+                            qos=message.qos,
+                            retain=message.retain,
+                        )
+                finally:
+                    if pub_task is not None:
+                        pub_task.cancel()
+                        with contextlib.suppress(asyncio.CancelledError):
+                            await pub_task
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -217,7 +245,7 @@ async def main() -> None:
             logger.info("Waiting for database (%d/15): %s", attempt, exc)
             await asyncio.sleep(2.0)
 
-    tasks = [mqtt_loop(settings, engine), esp32_rest_loop(settings, engine)]
+    tasks = [mqtt_loop(settings, engine, session_factory), esp32_rest_loop(settings, engine)]
     if settings.esp32_enabled and settings.esp32_password:
         log_client = Esp32ReadOnlyClient(settings.esp32_url, settings.esp32_username, settings.esp32_password)
         tasks.append(esp_log_loop(log_client))

@@ -18,6 +18,12 @@ class CollectorSettings(BaseSettings):
     mqtt_client_id: str = "afore-ems-companion"
     mqtt_base_topic: str = "afore/afore-ems/v1"
     mqtt_sem_topic_prefix: str = "afore/afore-ems/v1/sem"
+    mqtt_publish_enabled: bool = True
+    mqtt_publish_prefix: str = "companion"
+    mqtt_publish_interval_s: int = 20
+    ha_discovery_enabled: bool = True
+    ha_discovery_prefix: str = "homeassistant"
+    timezone: str = "Europe/Rome"
 
     esp32_enabled: bool = True
     esp32_url: str = "http://10.0.0.110"

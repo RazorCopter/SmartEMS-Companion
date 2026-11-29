@@ -1009,6 +1009,97 @@ class AuxControlRequest(BaseModel):
     auto_off_s: int = Field(default=0, ge=0, le=86400)
 
 
+class MqttSettingsUpdateRequest(BaseModel):
+    enabled: bool = True
+    host: str = Field(default="", max_length=255)
+    port: int = Field(default=1883, ge=1, le=65535)
+    tls: bool = False
+    username: str = Field(default="", max_length=128)
+    password: str | None = Field(default=None, max_length=256)
+    clear_password: bool = False
+    base_topic: str = Field(default="afore/afore-ems/v1", max_length=255)
+    publish_enabled: bool = True
+    publish_prefix: str = Field(default="companion", max_length=64)
+    publish_interval_s: int = Field(default=20, ge=10, le=3600)
+    ha_discovery_enabled: bool = True
+    ha_discovery_prefix: str = Field(default="homeassistant", max_length=64)
+
+
+def _merge_mqtt_config(cfg: ApiSettings, stored: dict[str, Any] | None) -> dict[str, Any]:
+    s = stored if isinstance(stored, dict) else {}
+    raw_pwd = s.get("password") if "password" in s else cfg.mqtt_password
+    return {
+        "enabled": bool(s.get("enabled", cfg.mqtt_enabled)),
+        "host": str(s.get("host", cfg.mqtt_host) or "").strip(),
+        "port": int(s.get("port", cfg.mqtt_port) or 1883),
+        "tls": bool(s.get("tls", False)),
+        "username": str(s.get("username", cfg.mqtt_user) or "").strip(),
+        "password_configured": bool(raw_pwd),
+        "base_topic": str(s.get("base_topic", cfg.mqtt_base_topic) or "afore/afore-ems/v1").strip().strip("/"),
+        "publish_enabled": bool(s.get("publish_enabled", True)),
+        "publish_prefix": str(s.get("publish_prefix", "companion") or "companion").strip().strip("/"),
+        "publish_interval_s": max(10, min(3600, int(s.get("publish_interval_s", 20) or 20))),
+        "ha_discovery_enabled": bool(s.get("ha_discovery_enabled", True)),
+        "ha_discovery_prefix": str(s.get("ha_discovery_prefix", "homeassistant") or "homeassistant").strip().strip("/"),
+    }
+
+
+@app.get("/api/v1/settings/mqtt")
+async def get_mqtt_settings(
+    request: Request,
+    _user: SessionInfo = Depends(require_viewer),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    cfg: ApiSettings = request.app.state.settings
+    row = await session.get(CompanionSetting, "mqtt_config")
+    return _merge_mqtt_config(cfg, row.value_json if row else None)
+
+
+@app.post("/api/v1/settings/mqtt")
+async def update_mqtt_settings(
+    body: MqttSettingsUpdateRequest,
+    request: Request,
+    _admin: SessionInfo = Depends(require_admin_csrf),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    cfg: ApiSettings = request.app.state.settings
+    row = await session.get(CompanionSetting, "mqtt_config")
+    prev = row.value_json if (row and isinstance(row.value_json, dict)) else {}
+
+    host = body.host.strip()
+    if body.enabled and not host:
+        raise HTTPException(status_code=400, detail="Host broker MQTT obbligatorio quando MQTT è attivo")
+
+    if body.clear_password:
+        final_password = ""
+    elif body.password is not None and body.password != "":
+        final_password = body.password
+    else:
+        final_password = str(prev.get("password", cfg.mqtt_password) or "")
+
+    value_json = {
+        "enabled": bool(body.enabled),
+        "host": host,
+        "port": int(body.port),
+        "tls": bool(body.tls),
+        "username": body.username.strip(),
+        "password": final_password,
+        "base_topic": body.base_topic.strip().strip("/") or "afore/afore-ems/v1",
+        "publish_enabled": bool(body.publish_enabled),
+        "publish_prefix": body.publish_prefix.strip().strip("/") or "companion",
+        "publish_interval_s": max(10, min(3600, int(body.publish_interval_s))),
+        "ha_discovery_enabled": bool(body.ha_discovery_enabled),
+        "ha_discovery_prefix": body.ha_discovery_prefix.strip().strip("/") or "homeassistant",
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    if row is None:
+        session.add(CompanionSetting(key="mqtt_config", value_json=value_json))
+    else:
+        row.value_json = value_json
+    await session.commit()
+    return {"ok": True, "config": _merge_mqtt_config(cfg, value_json)}
+
+
 @app.post("/api/v1/ems/aux1")
 async def control_esp32_aux1(
     body: AuxControlRequest,

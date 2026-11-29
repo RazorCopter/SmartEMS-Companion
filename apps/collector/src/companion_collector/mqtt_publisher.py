@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import dataclass
 from datetime import datetime, timezone
 import json
 import logging
@@ -22,6 +23,65 @@ if TYPE_CHECKING:
 logger = logging.getLogger("companion.collector.mqtt_pub")
 
 DEFAULT_MPPT_PV_CORRECTION_PCT = -9.0
+
+
+@dataclass(frozen=True)
+class EffectiveMqttConfig:
+    enabled: bool
+    host: str
+    port: int
+    tls: bool
+    username: str
+    password: str
+    base_topic: str
+    sem_topic_prefix: str
+    publish_enabled: bool
+    publish_prefix: str
+    publish_interval_s: int
+    ha_discovery_enabled: bool
+    ha_discovery_prefix: str
+    device_id: str
+    timezone: str
+
+
+def resolve_effective_mqtt_config(
+    settings: CollectorSettings,
+    stored: dict[str, Any] | None,
+) -> EffectiveMqttConfig:
+    s = stored if isinstance(stored, dict) else {}
+    base = str(s.get("base_topic", settings.mqtt_base_topic) or settings.mqtt_base_topic).strip().strip("/")
+    if not base:
+        base = "afore/afore-ems/v1"
+    return EffectiveMqttConfig(
+        enabled=bool(s.get("enabled", settings.mqtt_enabled)),
+        host=str(s.get("host", settings.mqtt_host) or "").strip(),
+        port=int(s.get("port", settings.mqtt_port) or 1883),
+        tls=bool(s.get("tls", settings.mqtt_tls)),
+        username=str(s.get("username", settings.mqtt_user) or "").strip(),
+        password=str(s.get("password", settings.mqtt_password) or ""),
+        base_topic=base,
+        sem_topic_prefix=f"{base}/sem",
+        publish_enabled=bool(s.get("publish_enabled", settings.mqtt_publish_enabled)),
+        publish_prefix=str(s.get("publish_prefix", settings.mqtt_publish_prefix) or "companion").strip().strip("/") or "companion",
+        publish_interval_s=max(10, min(3600, int(s.get("publish_interval_s", settings.mqtt_publish_interval_s) or 20))),
+        ha_discovery_enabled=bool(s.get("ha_discovery_enabled", settings.ha_discovery_enabled)),
+        ha_discovery_prefix=str(s.get("ha_discovery_prefix", settings.ha_discovery_prefix) or "homeassistant").strip().strip("/") or "homeassistant",
+        device_id=settings.device_id,
+        timezone=settings.timezone,
+    )
+
+
+async def load_effective_mqtt_config(
+    session_factory: async_sessionmaker[AsyncSession],
+    settings: CollectorSettings,
+) -> EffectiveMqttConfig:
+    try:
+        async with session_factory() as session:
+            row = await session.get(CompanionSetting, "mqtt_config")
+            return resolve_effective_mqtt_config(settings, row.value_json if row else None)
+    except Exception as exc:
+        logger.debug("Using env MQTT config fallback (DB read failed: %s)", exc)
+        return resolve_effective_mqtt_config(settings, None)
 
 # Home Assistant MQTT Discovery definitions for Companion daily energy & KPIs
 HA_SENSOR_SPECS: tuple[dict[str, Any], ...] = (
@@ -123,11 +183,11 @@ def _sanitize_node_id(raw: str) -> str:
     return cleaned or "afore_ems"
 
 
-def build_discovery_messages(settings: CollectorSettings) -> list[tuple[str, dict[str, Any]]]:
-    base = settings.mqtt_base_topic.rstrip("/")
-    prefix = settings.mqtt_publish_prefix.strip("/") or "companion"
-    ha_prefix = settings.ha_discovery_prefix.strip("/") or "homeassistant"
-    node_id = _sanitize_node_id(settings.device_id)
+def build_discovery_messages(cfg: EffectiveMqttConfig) -> list[tuple[str, dict[str, Any]]]:
+    base = cfg.base_topic.rstrip("/")
+    prefix = cfg.publish_prefix.strip("/") or "companion"
+    ha_prefix = cfg.ha_discovery_prefix.strip("/") or "homeassistant"
+    node_id = _sanitize_node_id(cfg.device_id)
 
     state_topic = f"{base}/{prefix}/energy/today"
     avail_topic = f"{base}/{prefix}/availability"
@@ -255,13 +315,13 @@ async def compute_today_mqtt_payload(
     }
 
 
-async def publish_ha_discovery(client: aiomqtt.Client, settings: CollectorSettings) -> None:
-    base = settings.mqtt_base_topic.rstrip("/")
-    prefix = settings.mqtt_publish_prefix.strip("/") or "companion"
+async def publish_ha_discovery(client: aiomqtt.Client, cfg: EffectiveMqttConfig) -> None:
+    base = cfg.base_topic.rstrip("/")
+    prefix = cfg.publish_prefix.strip("/") or "companion"
     await client.publish(f"{base}/{prefix}/availability", "online", qos=1, retain=True)
-    if not settings.ha_discovery_enabled:
+    if not cfg.ha_discovery_enabled:
         return
-    messages = build_discovery_messages(settings)
+    messages = build_discovery_messages(cfg)
     for topic, payload in messages:
         await client.publish(topic, json.dumps(payload, ensure_ascii=False), qos=1, retain=True)
     logger.info(
@@ -274,23 +334,23 @@ async def publish_ha_discovery(client: aiomqtt.Client, settings: CollectorSettin
 
 async def companion_mqtt_publish_loop(
     client: aiomqtt.Client,
-    settings: CollectorSettings,
+    cfg: EffectiveMqttConfig,
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
-    base = settings.mqtt_base_topic.rstrip("/")
-    prefix = settings.mqtt_publish_prefix.strip("/") or "companion"
+    base = cfg.base_topic.rstrip("/")
+    prefix = cfg.publish_prefix.strip("/") or "companion"
     state_topic = f"{base}/{prefix}/energy/today"
-    interval = max(10, int(settings.mqtt_publish_interval_s))
+    interval = max(10, int(cfg.publish_interval_s))
 
-    await publish_ha_discovery(client, settings)
+    await publish_ha_discovery(client, cfg)
 
     while True:
         try:
             async with session_factory() as session:
                 payload = await compute_today_mqtt_payload(
                     session,
-                    settings.device_id,
-                    tz_name=settings.timezone,
+                    cfg.device_id,
+                    tz_name=cfg.timezone,
                 )
             await client.publish(state_topic, json.dumps(payload, ensure_ascii=False), qos=0, retain=True)
         except asyncio.CancelledError:

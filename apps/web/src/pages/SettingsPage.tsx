@@ -27,6 +27,85 @@ export function SettingsPage({ user }: Props) {
   const [auxAutoOffMin, setAuxAutoOffMin] = useState(0);
   const [auxFeedback, setAuxFeedback] = useState<string | null>(null);
 
+  const [mqttEnabled, setMqttEnabled] = useState(true);
+  const [mqttHost, setMqttHost] = useState("");
+  const [mqttPort, setMqttPort] = useState(1883);
+  const [mqttTls, setMqttTls] = useState(false);
+  const [mqttUsername, setMqttUsername] = useState("");
+  const [mqttPassword, setMqttPassword] = useState("");
+  const [mqttClearPassword, setMqttClearPassword] = useState(false);
+  const [mqttPasswordConfigured, setMqttPasswordConfigured] = useState(false);
+  const [mqttBaseTopic, setMqttBaseTopic] = useState("afore/afore-ems/v1");
+  const [mqttPublishEnabled, setMqttPublishEnabled] = useState(true);
+  const [mqttPublishPrefix, setMqttPublishPrefix] = useState("companion");
+  const [mqttPublishInterval, setMqttPublishInterval] = useState(20);
+  const [haDiscoveryEnabled, setHaDiscoveryEnabled] = useState(true);
+  const [haDiscoveryPrefix, setHaDiscoveryPrefix] = useState("homeassistant");
+  const [mqttFeedback, setMqttFeedback] = useState<string | null>(null);
+
+  const mqttQuery = useQuery({
+    queryKey: ["settings-mqtt"],
+    queryFn: () => apiFetch<Record<string, any>>("/api/v1/settings/mqtt"),
+  });
+
+  useEffect(() => {
+    const m = mqttQuery.data;
+    if (!m) return;
+    setMqttEnabled(Boolean(m.enabled ?? true));
+    setMqttHost(String(m.host ?? ""));
+    setMqttPort(Number(m.port ?? 1883));
+    setMqttTls(Boolean(m.tls ?? false));
+    setMqttUsername(String(m.username ?? ""));
+    setMqttPassword("");
+    setMqttClearPassword(false);
+    setMqttPasswordConfigured(Boolean(m.password_configured));
+    setMqttBaseTopic(String(m.base_topic ?? "afore/afore-ems/v1"));
+    setMqttPublishEnabled(Boolean(m.publish_enabled ?? true));
+    setMqttPublishPrefix(String(m.publish_prefix ?? "companion"));
+    setMqttPublishInterval(Number(m.publish_interval_s ?? 20));
+    setHaDiscoveryEnabled(Boolean(m.ha_discovery_enabled ?? true));
+    setHaDiscoveryPrefix(String(m.ha_discovery_prefix ?? "homeassistant"));
+  }, [mqttQuery.data]);
+
+  const mqttMutation = useMutation({
+    mutationFn: (payload: Record<string, unknown>) =>
+      apiFetch<{ ok: boolean; config: Record<string, any> }>("/api/v1/settings/mqtt", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: (res) => {
+      qc.invalidateQueries({ queryKey: ["settings-mqtt"] });
+      qc.invalidateQueries({ queryKey: ["settings"] });
+      setMqttPassword("");
+      setMqttClearPassword(false);
+      setMqttPasswordConfigured(Boolean(res.config?.password_configured));
+      setMqttFeedback("Configurazione MQTT salvata. Il collector si riconnetterà automaticamente entro pochi secondi.");
+    },
+    onError: (err) => {
+      setMqttFeedback(err instanceof Error ? err.message : "Errore salvataggio configurazione MQTT");
+    },
+  });
+
+  function onSaveMqtt(e: FormEvent) {
+    e.preventDefault();
+    setMqttFeedback(null);
+    mqttMutation.mutate({
+      enabled: mqttEnabled,
+      host: mqttHost.trim(),
+      port: mqttPort,
+      tls: mqttTls,
+      username: mqttUsername.trim(),
+      password: mqttPassword.length > 0 ? mqttPassword : null,
+      clear_password: mqttClearPassword,
+      base_topic: mqttBaseTopic.trim(),
+      publish_enabled: mqttPublishEnabled,
+      publish_prefix: mqttPublishPrefix.trim(),
+      publish_interval_s: mqttPublishInterval,
+      ha_discovery_enabled: haDiscoveryEnabled,
+      ha_discovery_prefix: haDiscoveryPrefix.trim(),
+    });
+  }
+
   const auxQuery = useQuery({
     queryKey: ["esp32-ems-policy"],
     queryFn: () => apiFetch<{ policy: Record<string, any>; manual: Record<string, any> }>("/api/v1/ems/policy"),
@@ -275,6 +354,203 @@ export function SettingsPage({ user }: Props) {
                 {testResult}
               </p>
             )}
+          </article>
+
+          <article className="card">
+            <div className="card-header">
+              <div>
+                <h2 className="card-title">Broker MQTT &amp; Home Assistant Discovery</h2>
+                <p className="card-sub">
+                  Connessione del collector al broker MQTT e pubblicazione dei kWh/KPI su Home Assistant (hot-reload automatico).
+                </p>
+              </div>
+              {!isAdmin && <span className="badge unavailable">Solo Admin modificabile</span>}
+            </div>
+            <form onSubmit={onSaveMqtt} style={{ display: "flex", flexDirection: "column", gap: 11 }}>
+              <div style={{ display: "flex", gap: 16, flexWrap: "wrap", fontSize: 13 }}>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: isAdmin ? "pointer" : "default" }}>
+                  <input
+                    type="checkbox"
+                    checked={mqttEnabled}
+                    onChange={(e) => setMqttEnabled(e.target.checked)}
+                    disabled={!isAdmin}
+                  />
+                  MQTT attivo
+                </label>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: isAdmin ? "pointer" : "default" }}>
+                  <input
+                    type="checkbox"
+                    checked={mqttTls}
+                    onChange={(e) => setMqttTls(e.target.checked)}
+                    disabled={!isAdmin}
+                  />
+                  TLS/SSL
+                </label>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: isAdmin ? "pointer" : "default" }}>
+                  <input
+                    type="checkbox"
+                    checked={mqttPublishEnabled}
+                    onChange={(e) => setMqttPublishEnabled(e.target.checked)}
+                    disabled={!isAdmin}
+                  />
+                  Pubblica energia/KPI
+                </label>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: isAdmin ? "pointer" : "default" }}>
+                  <input
+                    type="checkbox"
+                    checked={haDiscoveryEnabled}
+                    onChange={(e) => setHaDiscoveryEnabled(e.target.checked)}
+                    disabled={!isAdmin || !mqttPublishEnabled}
+                  />
+                  HA Auto-Discovery
+                </label>
+              </div>
+
+              <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: 10 }}>
+                <label style={{ display: "grid", gap: 4, fontSize: 12.5, color: "var(--text-secondary)" }}>
+                  Host Broker MQTT
+                  <input
+                    type="text"
+                    className="input-field"
+                    placeholder="es. 10.0.10.10"
+                    value={mqttHost}
+                    onChange={(e) => setMqttHost(e.target.value)}
+                    disabled={!isAdmin}
+                  />
+                </label>
+                <label style={{ display: "grid", gap: 4, fontSize: 12.5, color: "var(--text-secondary)" }}>
+                  Porta
+                  <input
+                    type="number"
+                    className="input-field"
+                    min={1}
+                    max={65535}
+                    value={mqttPort}
+                    onChange={(e) => setMqttPort(Number(e.target.value))}
+                    disabled={!isAdmin}
+                  />
+                </label>
+              </div>
+
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                <label style={{ display: "grid", gap: 4, fontSize: 12.5, color: "var(--text-secondary)" }}>
+                  Username (opzionale)
+                  <input
+                    type="text"
+                    className="input-field"
+                    autoComplete="off"
+                    value={mqttUsername}
+                    onChange={(e) => setMqttUsername(e.target.value)}
+                    disabled={!isAdmin}
+                  />
+                </label>
+                <label style={{ display: "grid", gap: 4, fontSize: 12.5, color: "var(--text-secondary)" }}>
+                  Password {mqttPasswordConfigured ? "(configurata)" : "(non impostata)"}
+                  <input
+                    type="password"
+                    className="input-field"
+                    autoComplete="new-password"
+                    placeholder={mqttPasswordConfigured ? "•••••••• (vuoto = invariata)" : "Inserisci password"}
+                    value={mqttPassword}
+                    onChange={(e) => {
+                      setMqttPassword(e.target.value);
+                      if (e.target.value) setMqttClearPassword(false);
+                    }}
+                    disabled={!isAdmin}
+                  />
+                </label>
+              </div>
+
+              {isAdmin && mqttPasswordConfigured && (
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--text-muted)" }}>
+                  <input
+                    type="checkbox"
+                    checked={mqttClearPassword}
+                    onChange={(e) => {
+                      setMqttClearPassword(e.target.checked);
+                      if (e.target.checked) setMqttPassword("");
+                    }}
+                  />
+                  Rimuovi password salvata al prossimo salvataggio
+                </label>
+              )}
+
+              <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: 10 }}>
+                <label style={{ display: "grid", gap: 4, fontSize: 12.5, color: "var(--text-secondary)" }}>
+                  Base topic ESP32
+                  <input
+                    type="text"
+                    className="input-field"
+                    value={mqttBaseTopic}
+                    onChange={(e) => setMqttBaseTopic(e.target.value)}
+                    disabled={!isAdmin}
+                  />
+                </label>
+                <label style={{ display: "grid", gap: 4, fontSize: 12.5, color: "var(--text-secondary)" }}>
+                  Prefisso Companion
+                  <input
+                    type="text"
+                    className="input-field"
+                    value={mqttPublishPrefix}
+                    onChange={(e) => setMqttPublishPrefix(e.target.value)}
+                    disabled={!isAdmin || !mqttPublishEnabled}
+                  />
+                </label>
+              </div>
+
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                <label style={{ display: "grid", gap: 4, fontSize: 12.5, color: "var(--text-secondary)" }}>
+                  Intervallo pubblicazione (s)
+                  <input
+                    type="number"
+                    className="input-field"
+                    min={10}
+                    max={3600}
+                    value={mqttPublishInterval}
+                    onChange={(e) => setMqttPublishInterval(Number(e.target.value))}
+                    disabled={!isAdmin || !mqttPublishEnabled}
+                  />
+                </label>
+                <label style={{ display: "grid", gap: 4, fontSize: 12.5, color: "var(--text-secondary)" }}>
+                  Prefisso HA Discovery
+                  <input
+                    type="text"
+                    className="input-field"
+                    value={haDiscoveryPrefix}
+                    onChange={(e) => setHaDiscoveryPrefix(e.target.value)}
+                    disabled={!isAdmin || !mqttPublishEnabled || !haDiscoveryEnabled}
+                  />
+                </label>
+              </div>
+
+              <p className="card-sub" style={{ margin: "2px 0 0" }}>
+                Topic pubblicato:{" "}
+                <code className="mono">
+                  {(mqttBaseTopic.trim().replace(/\/+$/, "") || "afore/afore-ems/v1")}/
+                  {(mqttPublishPrefix.trim().replace(/^\/+|\/+$/g, "") || "companion")}/energy/today
+                </code>
+              </p>
+
+              {isAdmin && (
+                <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginTop: 4 }}>
+                  <button type="submit" className="btn btn-primary" disabled={mqttMutation.isPending}>
+                    {mqttMutation.isPending ? "Salvataggio..." : "Salva configurazione MQTT"}
+                  </button>
+                </div>
+              )}
+              {mqttFeedback && (
+                <p
+                  role="status"
+                  className="card-sub"
+                  style={{
+                    margin: 0,
+                    color: mqttMutation.isError ? "var(--fault-red, #f87171)" : "var(--battery-color, #34d399)",
+                  }}
+                >
+                  {mqttFeedback}
+                </p>
+              )}
+            </form>
           </article>
 
           <article className="card">

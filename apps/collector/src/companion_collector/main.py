@@ -14,7 +14,7 @@ from energy_domain import SecretRedactingFilter, SemComparisonThresholds
 from .config import CollectorSettings
 from .ingestor import IngestionEngine
 from .esp_logs import esp_log_loop
-from .mqtt_publisher import companion_mqtt_publish_loop
+from .mqtt_publisher import companion_mqtt_publish_loop, load_effective_mqtt_config
 from .rest_client import Esp32ReadOnlyClient
 
 logging.basicConfig(
@@ -57,34 +57,44 @@ async def mqtt_loop(
     engine: IngestionEngine,
     session_factory: async_sessionmaker,
 ) -> None:
-    if not settings.mqtt_enabled:
-        logger.info("MQTT ingestion disabled via configuration")
-        return
-
-    base = settings.mqtt_base_topic.rstrip("/")
-    sem = settings.mqtt_sem_topic_prefix.rstrip("/")
-    pub_prefix = settings.mqtt_publish_prefix.strip("/") or "companion"
-    topics = [
-        (f"{base}/availability", 1),
-        (f"{base}/telemetry", 0),
-        (f"{base}/ems/state", 1),
-        (f"{base}/ems/decision", 1),
-        (f"{base}/ems/ack", 1),
-        (f"{base}/config/state", 1),
-        (f"{base}/diagnostics", 0),
-        (f"{base}/system/manual", 1),
-        (f"{base}/system/ha_inputs", 0),
-        (f"{base}/input/#", 1),
-        (f"{base}/forecast/solar", 1),
-        (f"{sem}/#", 1),
-        ("zigbee2mqtt/POW-Generale", 0),
-        ("zigbee2mqtt/POW-Prese", 0),
-    ]
-
     backoff = 2.0
     while True:
+        cfg = await load_effective_mqtt_config(session_factory, settings)
+        if not cfg.enabled or not cfg.host:
+            with contextlib.suppress(Exception):
+                await engine.update_component_health(
+                    "mqtt",
+                    "disabled",
+                    {"host": cfg.host, "port": cfg.port, "enabled": cfg.enabled},
+                )
+            await asyncio.sleep(5.0)
+            continue
+
+        base = cfg.base_topic.rstrip("/")
+        sem = cfg.sem_topic_prefix.rstrip("/")
+        pub_prefix = cfg.publish_prefix.strip("/") or "companion"
+        engine.base_topic = base
+        engine.sem_prefix = sem
+
+        topics = [
+            (f"{base}/availability", 1),
+            (f"{base}/telemetry", 0),
+            (f"{base}/ems/state", 1),
+            (f"{base}/ems/decision", 1),
+            (f"{base}/ems/ack", 1),
+            (f"{base}/config/state", 1),
+            (f"{base}/diagnostics", 0),
+            (f"{base}/system/manual", 1),
+            (f"{base}/system/ha_inputs", 0),
+            (f"{base}/input/#", 1),
+            (f"{base}/forecast/solar", 1),
+            (f"{sem}/#", 1),
+            ("zigbee2mqtt/POW-Generale", 0),
+            ("zigbee2mqtt/POW-Prese", 0),
+        ]
+
         try:
-            tls_ctx = ssl.create_default_context() if settings.mqtt_tls else None
+            tls_ctx = ssl.create_default_context() if cfg.tls else None
             will = (
                 aiomqtt.Will(
                     topic=f"{base}/{pub_prefix}/availability",
@@ -92,33 +102,41 @@ async def mqtt_loop(
                     qos=1,
                     retain=True,
                 )
-                if settings.mqtt_publish_enabled
+                if cfg.publish_enabled
                 else None
             )
             async with aiomqtt.Client(
-                hostname=settings.mqtt_host,
-                port=settings.mqtt_port,
-                username=settings.mqtt_user or None,
-                password=settings.mqtt_password or None,
+                hostname=cfg.host,
+                port=cfg.port,
+                username=cfg.username or None,
+                password=cfg.password or None,
                 identifier=settings.mqtt_client_id,
                 tls_context=tls_ctx,
                 keepalive=30,
                 will=will,
             ) as client:
-                logger.info("Connected to MQTT broker %s:%s", settings.mqtt_host, settings.mqtt_port)
+                logger.info("Connected to MQTT broker %s:%s (base=%s)", cfg.host, cfg.port, base)
                 await engine.update_component_health(
-                    "mqtt", "online", {"host": settings.mqtt_host, "port": settings.mqtt_port}
+                    "mqtt",
+                    "online",
+                    {
+                        "host": cfg.host,
+                        "port": cfg.port,
+                        "base_topic": base,
+                        "publish_topic": f"{base}/{pub_prefix}/energy/today" if cfg.publish_enabled else None,
+                    },
                 )
                 backoff = 2.0
                 for topic, qos in topics:
                     await client.subscribe(topic, qos=qos)
 
                 pub_task = (
-                    asyncio.create_task(companion_mqtt_publish_loop(client, settings, session_factory))
-                    if settings.mqtt_publish_enabled
+                    asyncio.create_task(companion_mqtt_publish_loop(client, cfg, session_factory))
+                    if cfg.publish_enabled
                     else None
                 )
-                try:
+
+                async def _consume_messages() -> None:
                     async for message in client.messages:
                         await engine.ingest_mqtt_message(
                             str(message.topic),
@@ -126,6 +144,31 @@ async def mqtt_loop(
                             qos=message.qos,
                             retain=message.retain,
                         )
+
+                async def _watch_config() -> None:
+                    while True:
+                        await asyncio.sleep(5.0)
+                        latest = await load_effective_mqtt_config(session_factory, settings)
+                        if latest != cfg:
+                            logger.info("MQTT configuration updated in DB; reconnecting...")
+                            return
+
+                consume_task = asyncio.create_task(_consume_messages())
+                watch_task = asyncio.create_task(_watch_config())
+                try:
+                    done, pending = await asyncio.wait(
+                        {consume_task, watch_task},
+                        return_when=asyncio.FIRST_COMPLETED,
+                    )
+                    for task in pending:
+                        task.cancel()
+                        with contextlib.suppress(asyncio.CancelledError):
+                            await task
+                    for task in done:
+                        if task is consume_task:
+                            exc = task.exception()
+                            if exc is not None:
+                                raise exc
                 finally:
                     if pub_task is not None:
                         pub_task.cancel()
@@ -139,7 +182,7 @@ async def mqtt_loop(
                 await engine.update_component_health(
                     "mqtt",
                     "offline",
-                    {"host": settings.mqtt_host, "port": settings.mqtt_port, "error": str(exc)[:160]},
+                    {"host": cfg.host, "port": cfg.port, "error": str(exc)[:160]},
                 )
             await asyncio.sleep(backoff)
             backoff = min(30.0, backoff * 1.8)

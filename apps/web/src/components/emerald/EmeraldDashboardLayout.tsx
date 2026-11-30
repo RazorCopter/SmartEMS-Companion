@@ -131,6 +131,7 @@ export function EmeraldDashboardLayout({ vm, chartRange, onChangeChartRange, ems
           safetyMinW={vm.decision.safetyMinW}
           safetyMaxW={vm.decision.safetyMaxW}
           selfConsumptionPct={vm.kpis.selfConsumptionPct}
+          pvTodayKwh={vm.kpis.pvKwh}
         />
         <EmeraldDecisionCard decision={vm.decision} batteryW={tel?.stale ? null : tel?.battery_w} gridW={tel?.stale ? null : tel?.grid_w} />
       </section>

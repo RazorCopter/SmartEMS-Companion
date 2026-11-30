@@ -3,12 +3,14 @@ import { fmtAbsKw, fmtPct } from "../../lib/format";
 import { buildEnergyFlowModel, type NodeId, type QualityKind } from "../shared/energyFlowModel";
 import type { TelemetryLive } from "../PowerFlow";
 import { EmeraldDetailDrawer, EmeraldStatusPill } from "./EmeraldChrome";
+import { PvRoofShowcase } from "./PvRoofShowcase";
 
 interface Props {
   telemetry: TelemetryLive | null;
   safetyMinW?: number | null;
   safetyMaxW?: number | null;
   selfConsumptionPct?: number | null;
+  pvTodayKwh?: number | null;
   deadbandW?: number;
 }
 
@@ -553,6 +555,7 @@ export function EmeraldEnergyMonitor({
   safetyMinW,
   safetyMaxW,
   selfConsumptionPct,
+  pvTodayKwh,
   deadbandW = 35,
 }: Props) {
   const [selectedNode, setSelectedNode] = useState<NodeId | null>(null);
@@ -1284,10 +1287,13 @@ export function EmeraldEnergyMonitor({
       <EmeraldDetailDrawer
         open={Boolean(activeSpec)}
         title={activeSpec?.title ?? ""}
-        subtitle="Misure elettriche e provenienza campione"
+        subtitle={selectedNode === "pv" ? "Produzione in tempo reale per falda (Ovest / Est)" : "Misure elettriche e provenienza campione"}
         accentColor={activeSpec?.accent}
         onClose={() => setSelectedNode(null)}
       >
+        {selectedNode === "pv" && (
+          <PvRoofShowcase telemetry={telemetry} pvTodayKwh={pvTodayKwh} deadbandW={deadbandW} />
+        )}
         {activeSpec && (
           <div className="em-node-detail-list">
             {activeSpec.rows.map(([k, v]) => (

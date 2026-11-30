@@ -2157,6 +2157,208 @@
   }
 }
 
+/* Premium PV Roof Isometric Showcase inside Node Detail Drawer */
+.em-drawer:has(.em-pv-showcase) {
+  width: min(580px, 95vw);
+}
+
+.em-pv-showcase {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.em-pv-hero-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(251, 191, 36, 0.12), rgba(11, 17, 26, 0.85));
+  border: 1px solid rgba(251, 191, 36, 0.28);
+}
+
+.em-pv-hero-left {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.em-pv-sun-badge {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 19px;
+  color: var(--pv-color);
+  background: rgba(251, 191, 36, 0.14);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  box-shadow: 0 0 16px rgba(251, 191, 36, 0.2);
+}
+
+.em-pv-hero-k {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  letter-spacing: 0.02em;
+}
+
+.em-pv-hero-v {
+  font-size: 23px;
+  color: var(--pv-color);
+  line-height: 1.15;
+}
+
+.em-pv-hero-unit {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.em-pv-today-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  padding: 6px 11px;
+  border-radius: 10px;
+  background: rgba(6, 9, 14, 0.65);
+  border: 1px solid var(--border-subtle);
+  font-size: 13.5px;
+  color: var(--text-primary);
+}
+
+.em-pv-today-k {
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.em-pv-stage {
+  position: relative;
+  border-radius: 16px;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 25%, #121c2c 0%, #070b12 85%);
+  border: 1px solid var(--border-strong);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.em-pv-roof-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.em-pv-callout {
+  position: absolute;
+  top: 12px;
+  width: 39%;
+  min-width: 146px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: rgba(9, 14, 22, 0.76);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  z-index: 2;
+  transition: border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.em-pv-callout.active {
+  border-color: rgba(251, 191, 36, 0.48);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45), 0 0 18px rgba(251, 191, 36, 0.14);
+}
+
+.em-pv-callout-west {
+  left: 12px;
+}
+
+.em-pv-callout-east {
+  right: 12px;
+}
+
+.em-pv-callout-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.em-pv-dir-pill {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  color: var(--text-secondary);
+}
+
+.em-pv-callout.active .em-pv-dir-pill {
+  color: var(--pv-color);
+}
+
+.em-pv-share {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--pv-color);
+  background: rgba(251, 191, 36, 0.14);
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
+.em-pv-callout-val {
+  font-size: 19px;
+  color: var(--text-primary);
+  line-height: 1.15;
+}
+
+.em-pv-callout.active .em-pv-callout-val {
+  color: var(--pv-color);
+}
+
+.em-pv-callout-unit {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.em-pv-callout-meta {
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.em-pv-mini-bar {
+  margin-top: 6px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.15);
+  overflow: hidden;
+}
+
+.em-pv-mini-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f59e0b, #fbbf24);
+  transition: width 0.35s ease;
+}
+
+@media (max-width: 520px) {
+  .em-pv-callout {
+    min-width: 128px;
+    padding: 7px 9px;
+  }
+  .em-pv-callout-val {
+    font-size: 16px;
+  }
+  .em-pv-callout-meta {
+    font-size: 10px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .em-stream-fwd,
   .em-stream-rev,

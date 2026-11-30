@@ -1,5 +1,65 @@
+import {
+  Coffee,
+  Droplets,
+  Flame,
+  FlaskConical,
+  Gamepad2,
+  Ghost,
+  Lightbulb,
+  Plug,
+  Printer,
+  Refrigerator,
+  Server,
+  Thermometer,
+  Tv,
+  Utensils,
+  Waves,
+  Wind,
+  type LucideIcon,
+} from "lucide-react";
 import type { TelemetryLive } from "../PowerFlow";
 import { fmtNum, fmtPct } from "../../lib/format";
+
+export interface HomeLoadsPayload {
+  status?: string;
+  recorded_at?: string | null;
+  detail?: Record<string, number> | null;
+}
+
+interface HomeApplianceSpec {
+  key: string;
+  label: string;
+  icon: LucideIcon;
+  thresholds: [number, number, number]; // [yellow, orange, red]
+  wide?: boolean;
+}
+
+const HOME_APPLIANCES: HomeApplianceSpec[] = [
+  { key: "gstation", label: "G-Station", icon: Gamepad2, thresholds: [100, 250, 400] },
+  { key: "bambulab", label: "BambuLab", icon: Printer, thresholds: [100, 300, 500] },
+  { key: "condizionatori", label: "Condizionatori", icon: Wind, thresholds: [300, 800, 1500] },
+  { key: "luci", label: "Luci", icon: Lightbulb, thresholds: [100, 300, 500] },
+  { key: "prese", label: "Prese", icon: Plug, thresholds: [500, 800, 1600] },
+  { key: "frigo", label: "Frigo", icon: Refrigerator, thresholds: [50, 100, 150] },
+  { key: "lavastoviglie", label: "Lavastoviglie", icon: Utensils, thresholds: [500, 1000, 1500] },
+  { key: "forni", label: "Forni", icon: Flame, thresholds: [500, 1000, 2000] },
+  { key: "caffettiera", label: "Caffettiera", icon: Coffee, thresholds: [100, 400, 800] },
+  { key: "lavatrice", label: "Lavatrice", icon: Waves, thresholds: [300, 800, 1500] },
+  { key: "lab", label: "Lab", icon: FlaskConical, thresholds: [150, 400, 800] },
+  { key: "g_server", label: "G-Server", icon: Server, thresholds: [50, 100, 150] },
+  { key: "pompa", label: "Pompa", icon: Droplets, thresholds: [50, 120, 150] },
+  { key: "playstation", label: "PlayStation", icon: Tv, thresholds: [50, 100, 150] },
+  { key: "ghost_load", label: "Ghost Load", icon: Ghost, thresholds: [50, 100, 150] },
+  { key: "hotwater", label: "HotWater", icon: Thermometer, thresholds: [100, 800, 2000], wide: true },
+];
+
+function applianceColor(w: number | null, thresholds: [number, number, number]): string {
+  if (w == null || !Number.isFinite(w)) return "var(--text-muted)";
+  if (w > thresholds[2]) return "#f43f5e"; // red
+  if (w > thresholds[1]) return "#fb923c"; // orange
+  if (w > thresholds[0]) return "#fbbf24"; // yellow
+  return "#10f5a0"; // green
+}
 
 function fmtPowerCompact(w: number | null | undefined, deadband = 35): { num: string; unit: string } {
   if (w == null || !Number.isFinite(w)) return { num: "N/D", unit: "" };
@@ -479,12 +539,14 @@ export function HomeShowcase({
   loadKwh,
   selfConsumptionPct,
   selfSufficiencyPct,
+  homeLoads,
   deadbandW = 35,
 }: {
   telemetry: TelemetryLive | null;
   loadKwh?: number | null;
   selfConsumptionPct?: number | null;
   selfSufficiencyPct?: number | null;
+  homeLoads?: HomeLoadsPayload | null;
   deadbandW?: number;
 }) {
   const isStale = Boolean(telemetry?.stale);
@@ -663,6 +725,42 @@ export function HomeShowcase({
             <circle cx="318" cy="140" r="4.5" fill={dominantColor} stroke="#06090e" strokeWidth="1.6" filter={isActive ? "url(#em-home-glow)" : undefined} />
           </g>
         </svg>
+      </div>
+
+      {/* Consumi per Utenza (16 Home Assistant loads via MQTT) */}
+      <div className="em-appliances-section">
+        <div className="em-appliances-header">
+          <span>🔌 CONSUMI PER UTENZA</span>
+          <span className="em-appliances-status mono">
+            {homeLoads?.detail && Object.keys(homeLoads.detail).length > 0 ? "MQTT Live" : "In attesa MQTT HA"}
+          </span>
+        </div>
+        <div className="em-appliances-grid">
+          {HOME_APPLIANCES.map((item) => {
+            const Icon = item.icon;
+            const rawVal = homeLoads?.detail?.[item.key];
+            const val = typeof rawVal === "number" && Number.isFinite(rawVal) ? rawVal : null;
+            const color = applianceColor(val, item.thresholds);
+            const isHot = val != null && val > item.thresholds[1];
+            return (
+              <div
+                key={item.key}
+                className={`em-appliance-card ${item.wide ? "em-appliance-wide" : ""} ${isHot ? "em-appliance-hot" : ""}`}
+                style={{ borderColor: val != null && val > item.thresholds[0] ? `${color}44` : undefined }}
+              >
+                <span className="em-appliance-ico" style={{ color, background: `${color}1a` }}>
+                  <Icon size={15} aria-hidden={true} />
+                </span>
+                <div className="em-appliance-info">
+                  <span className="em-appliance-name">{item.label}</span>
+                  <span className="em-appliance-val em-num-tech" style={{ color: val != null ? color : "var(--text-muted)" }}>
+                    {val != null ? `${Math.round(val)} W` : "—"}
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
       </div>
     </div>
   );

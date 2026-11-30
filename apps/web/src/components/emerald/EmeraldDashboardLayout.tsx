@@ -138,6 +138,7 @@ export function EmeraldDashboardLayout({ vm, chartRange, onChangeChartRange, ems
           gridExportKwh={vm.kpis.gridExportKwh}
           battChargeKwh={vm.kpis.batteryChargeKwh}
           battDischargeKwh={vm.kpis.batteryDischargeKwh}
+          homeLoads={(vm.raw.system as { home_loads?: { status?: string; recorded_at?: string | null; detail?: Record<string, number> | null } | null } | undefined)?.home_loads ?? null}
         />
         <EmeraldDecisionCard decision={vm.decision} batteryW={tel?.stale ? null : tel?.battery_w} gridW={tel?.stale ? null : tel?.grid_w} />
       </section>

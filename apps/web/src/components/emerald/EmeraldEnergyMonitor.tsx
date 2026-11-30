@@ -4,7 +4,7 @@ import { buildEnergyFlowModel, type NodeId, type QualityKind } from "../shared/e
 import type { TelemetryLive } from "../PowerFlow";
 import { EmeraldDetailDrawer, EmeraldStatusPill } from "./EmeraldChrome";
 import { PvRoofShowcase } from "./PvRoofShowcase";
-import { BatteryShowcase, GridShowcase, HomeShowcase } from "./NodeShowcases";
+import { BatteryShowcase, GridShowcase, HomeShowcase, type HomeLoadsPayload } from "./NodeShowcases";
 
 interface Props {
   telemetry: TelemetryLive | null;
@@ -18,6 +18,7 @@ interface Props {
   gridExportKwh?: number | null;
   battChargeKwh?: number | null;
   battDischargeKwh?: number | null;
+  homeLoads?: HomeLoadsPayload | null;
   deadbandW?: number;
 }
 
@@ -569,6 +570,7 @@ export function EmeraldEnergyMonitor({
   gridExportKwh,
   battChargeKwh,
   battDischargeKwh,
+  homeLoads,
   deadbandW = 35,
 }: Props) {
   const [selectedNode, setSelectedNode] = useState<NodeId | null>(null);
@@ -1339,6 +1341,7 @@ export function EmeraldEnergyMonitor({
             loadKwh={loadTodayKwh}
             selfConsumptionPct={selfConsumptionPct}
             selfSufficiencyPct={selfSufficiencyPct}
+            homeLoads={homeLoads}
             deadbandW={deadbandW}
           />
         )}

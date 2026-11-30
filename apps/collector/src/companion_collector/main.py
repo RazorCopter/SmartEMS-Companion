@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
 import ssl
 
@@ -76,6 +77,7 @@ async def mqtt_loop(
         engine.base_topic = base
         engine.sem_prefix = sem
 
+        home_loads_topic = f"{base}/{pub_prefix}/home_loads"
         topics = [
             (f"{base}/availability", 1),
             (f"{base}/telemetry", 0),
@@ -89,6 +91,7 @@ async def mqtt_loop(
             (f"{base}/input/#", 1),
             (f"{base}/forecast/solar", 1),
             (f"{sem}/#", 1),
+            (home_loads_topic, 0),
             ("zigbee2mqtt/POW-Generale", 0),
             ("zigbee2mqtt/POW-Prese", 0),
         ]
@@ -138,9 +141,25 @@ async def mqtt_loop(
 
                 async def _consume_messages() -> None:
                     async for message in client.messages:
+                        topic_str = str(message.topic)
+                        raw_bytes = bytes(message.payload)
+                        if topic_str == home_loads_topic:
+                            try:
+                                parsed = json.loads(raw_bytes.decode("utf-8", errors="ignore"))
+                                if isinstance(parsed, dict):
+                                    clean = {
+                                        str(k): round(float(v), 1)
+                                        for k, v in parsed.items()
+                                        if isinstance(v, (int, float))
+                                        or (isinstance(v, str) and v.strip().replace(".", "", 1).replace("-", "", 1).isdigit())
+                                    }
+                                    await engine.update_component_health("home_loads", "online", clean)
+                            except Exception as exc:
+                                logger.debug("Ignoring malformed home_loads payload: %s", exc)
+                            continue
                         await engine.ingest_mqtt_message(
-                            str(message.topic),
-                            bytes(message.payload),
+                            topic_str,
+                            raw_bytes,
                             qos=message.qos,
                             retain=message.retain,
                         )

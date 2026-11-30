@@ -376,6 +376,7 @@ async def get_system_status(session: AsyncSession, device_id: str) -> dict[str, 
         "grid_batt_skew_ms": grid_batt_skew_ms,
         "firmware_version": device.firmware_version if device else None,
         "last_seen_at": device.last_seen_at.isoformat() if (device and device.last_seen_at) else None,
+        "home_loads": by_comp.get("home_loads"),
         "components": components,
     }
 

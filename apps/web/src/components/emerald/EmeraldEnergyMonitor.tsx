@@ -4,13 +4,20 @@ import { buildEnergyFlowModel, type NodeId, type QualityKind } from "../shared/e
 import type { TelemetryLive } from "../PowerFlow";
 import { EmeraldDetailDrawer, EmeraldStatusPill } from "./EmeraldChrome";
 import { PvRoofShowcase } from "./PvRoofShowcase";
+import { BatteryShowcase, GridShowcase, HomeShowcase } from "./NodeShowcases";
 
 interface Props {
   telemetry: TelemetryLive | null;
   safetyMinW?: number | null;
   safetyMaxW?: number | null;
   selfConsumptionPct?: number | null;
+  selfSufficiencyPct?: number | null;
   pvTodayKwh?: number | null;
+  loadTodayKwh?: number | null;
+  gridImportKwh?: number | null;
+  gridExportKwh?: number | null;
+  battChargeKwh?: number | null;
+  battDischargeKwh?: number | null;
   deadbandW?: number;
 }
 
@@ -555,7 +562,13 @@ export function EmeraldEnergyMonitor({
   safetyMinW,
   safetyMaxW,
   selfConsumptionPct,
+  selfSufficiencyPct,
   pvTodayKwh,
+  loadTodayKwh,
+  gridImportKwh,
+  gridExportKwh,
+  battChargeKwh,
+  battDischargeKwh,
   deadbandW = 35,
 }: Props) {
   const [selectedNode, setSelectedNode] = useState<NodeId | null>(null);
@@ -1287,12 +1300,47 @@ export function EmeraldEnergyMonitor({
       <EmeraldDetailDrawer
         open={Boolean(activeSpec)}
         title={activeSpec?.title ?? ""}
-        subtitle={selectedNode === "pv" ? "Produzione in tempo reale per falda (Ovest / Est)" : "Misure elettriche e provenienza campione"}
+        subtitle={
+          selectedNode === "pv"
+            ? "Produzione in tempo reale per falda (Ovest / Est)"
+            : selectedNode === "grid"
+            ? "Scambio istantaneo e bilancio giornaliero con la rete"
+            : selectedNode === "battery"
+            ? "Stato dei moduli LFP, potenza DC e ciclo giornaliero"
+            : selectedNode === "home"
+            ? "Consumo domestico istantaneo e mix delle sorgenti"
+            : "Misure elettriche e provenienza campione"
+        }
         accentColor={activeSpec?.accent}
         onClose={() => setSelectedNode(null)}
       >
         {selectedNode === "pv" && (
           <PvRoofShowcase telemetry={telemetry} pvTodayKwh={pvTodayKwh} deadbandW={deadbandW} />
+        )}
+        {selectedNode === "grid" && (
+          <GridShowcase
+            telemetry={telemetry}
+            gridImportKwh={gridImportKwh}
+            gridExportKwh={gridExportKwh}
+            deadbandW={deadbandW}
+          />
+        )}
+        {selectedNode === "battery" && (
+          <BatteryShowcase
+            telemetry={telemetry}
+            battChargeKwh={battChargeKwh}
+            battDischargeKwh={battDischargeKwh}
+            deadbandW={deadbandW}
+          />
+        )}
+        {selectedNode === "home" && (
+          <HomeShowcase
+            telemetry={telemetry}
+            loadKwh={loadTodayKwh}
+            selfConsumptionPct={selfConsumptionPct}
+            selfSufficiencyPct={selfSufficiencyPct}
+            deadbandW={deadbandW}
+          />
         )}
         {activeSpec && (
           <div className="em-node-detail-list">

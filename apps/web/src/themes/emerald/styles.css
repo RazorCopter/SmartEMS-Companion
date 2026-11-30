@@ -2158,7 +2158,7 @@
 }
 
 /* Premium PV Roof Isometric Showcase inside Node Detail Drawer */
-.em-drawer:has(.em-pv-showcase) {
+.em-drawer-panel:has(.em-pv-showcase) {
   width: min(580px, 95vw);
 }
 

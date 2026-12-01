@@ -251,6 +251,7 @@ export function EmsSettingsPage({ user }: Props) {
 
   const [initial, setInitial] = useState<EmsPolicyForm | null>(null);
   const [form, setForm] = useState<EmsPolicyForm | null>(null);
+  const [activeTab, setActiveTab] = useState<"control" | "battery" | "predictive">("control");
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [pendingOperatingMode, setPendingOperatingMode] = useState<"LIVE" | "SHADOW" | null>(null);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
@@ -416,6 +417,64 @@ export function EmsSettingsPage({ user }: Props) {
         </div>
       ) : (
         <>
+          {/* NAVIGAZIONE A TAB EMERALD CONTROL */}
+          <nav className="ems-tabs-bar" role="tablist" aria-label="Sezioni Impostazioni EMS">
+            {(
+              [
+                {
+                  id: "control" as const,
+                  label: "Controllo & Strategia",
+                  sub: `${desiredMode} · ${runtimeState}`,
+                  icon: ShieldAlert,
+                  keys: ["strategy", "delegate_native_self_use", "surplus_only", "grid_charge"],
+                },
+                {
+                  id: "battery" as const,
+                  label: "Batteria & Limiti",
+                  sub: `${form.charge_a} A · SOC ${form.summer_soc_min}% / ${form.winter_soc_min}%`,
+                  icon: Zap,
+                  keys: ["charge_a", "soc_min", "summer_soc_min", "winter_soc_min", "soc_target"],
+                },
+                {
+                  id: "predictive" as const,
+                  label: "Stagionalità & Predittivo",
+                  sub: form.predictive === 1 ? "Predittivo ON" : "Predittivo OFF",
+                  icon: CalendarRange,
+                  keys: ["predictive", "auto_season", "deadline_minute", "anticipation_min", "low_sun_kwh", "full_hold_s", "winter_start", "winter_end"],
+                },
+              ]
+            ).map((tab) => {
+              const Icon = tab.icon;
+              const tabDiffCount = changes.filter((c) => tab.keys.includes(c.key)).length;
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  className={`ems-tab-btn ${isActive ? "active" : ""}`}
+                  onClick={() => setActiveTab(tab.id)}
+                >
+                  <span className="ems-tab-icon">
+                    <Icon size={17} />
+                  </span>
+                  <span className="ems-tab-text">
+                    <strong>{tab.label}</strong>
+                    <small>{tab.sub}</small>
+                  </span>
+                  {tabDiffCount > 0 && (
+                    <span className="ems-tab-badge" title={`${tabDiffCount} modifiche in sospeso`}>
+                      {tabDiffCount}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          {activeTab === "control" && (
+            <>
           {/* 0. CONTROLLO AUTORITÀ ESP32: SHADOW / LIVE */}
           <section className="card">
             <div className="card-header">
@@ -437,7 +496,11 @@ export function EmsSettingsPage({ user }: Props) {
               </div>
             </div>
 
-            {liveLock && liveLock !== "LIVE" && liveLock !== "NONE" && (
+            {liveLock &&
+              liveLock !== "LIVE" &&
+              liveLock !== "LIVE_RUNNING" &&
+              liveLock !== "LIVE_TRIAL_RUNNING" &&
+              liveLock !== "NONE" && (
               <div
                 className="ems-subpanel"
                 style={{
@@ -598,8 +661,11 @@ export function EmsSettingsPage({ user }: Props) {
               </div>
             )}
           </section>
+            </>
+          )}
 
           {/* 2 & 3. AMPERE RICARICA & SOC MINIMO */}
+          {activeTab === "battery" && (
           <section className="grid-2">
             <article className="card">
               <div className="card-header">
@@ -745,8 +811,10 @@ export function EmsSettingsPage({ user }: Props) {
               )}
             </article>
           </section>
+          )}
 
           {/* 4. STRATEGIA STAGIONALITÀ */}
+          {activeTab === "predictive" && (
           <section className="card">
             <div className="card-header">
               <div>
@@ -936,6 +1004,7 @@ export function EmsSettingsPage({ user }: Props) {
               </div>
             </div>
           </section>
+          )}
 
           {/* BARRA AZIONI STICKY */}
           {isAdmin && (

@@ -1,51 +1,107 @@
-# Afore EMS Companion · v1.0.2
+<div align="center">
 
-Companion container premium, **strettamente in sola lettura (SHADOW)**, per monitoraggio live, storico su TimescaleDB, timeline decisioni EMS, confronto SEM/ESP32, KPI energetici, diagnostica ed esportazioni.
+# 🌿 SmartEMS-Companion
 
-> **Separazione delle responsabilità**
-> L'ESP32 (`10.0.0.110`) resta l'unica autorità EMS locale. Se il Companion viene spento o riavviato, lettura Modbus FC04, decisioni EMS, Safety Engine, AUX1 e comunicazione MQTT/Home Assistant sull'ESP32 proseguono invariati. Il Companion non possiede credenziali Modbus/LIVE e non scrive sull'inverter.
+**Emerald Control — Real-Time Energy Monitor, Analytics & Remote Control Dashboard for SmartEMS-ESP32**
 
-## Servizi Docker (`docker-compose.yml`)
+[![Version](https://img.shields.io/badge/version-v1.1.18-00d4aa?style=for-the-badge)](https://github.com/RazorCopter/SmartEMS-Companion)
+[![Frontend](https://img.shields.io/badge/React%2018-TypeScript%20%2B%20Vite-38bdf8?style=for-the-badge&logo=react&logoColor=white)](#tech-stack)
+[![Backend](https://img.shields.io/badge/FastAPI-Python%203.11-10b981?style=for-the-badge&logo=fastapi&logoColor=white)](#tech-stack)
+[![Firmware](https://img.shields.io/badge/ESP32-SmartEMS--ESP32%20v5.2.7-f59e0b?style=for-the-badge)](https://github.com/RazorCopter/SmartEMS-ESP32)
+[![Docker](https://img.shields.io/badge/Docker-Compose%20Ready-2563eb?style=for-the-badge&logo=docker&logoColor=white)](#docker-deployment)
 
-| Servizio | Ruolo | Porta interna / esposta |
-|---|---|---|
-| `timescaledb` | PostgreSQL 16 + TimescaleDB (hypertable, continuous aggregates, retention, compressione) | `5432` (interna) |
-| `collector` | Ingestione asincrona MQTT (`aiomqtt`) + backfill/diagnostica REST ESP32 (sola lettura) + `NOTIFY afore_live` | `9101` (`/healthz`, `/metrics`) |
-| `api` | Migrazione Alembic automatica all'avvio + FastAPI + Pydantic v2 + SQLAlchemy 2 + WebSocket/SSE live + export CSV/JSON/PDF | `8000` (interna) |
-| `web` | React 18 + TypeScript strict + Vite + TanStack Query + Apache ECharts | `80` (interna) |
-| `reverse-proxy` | Nginx proxy HTTP + WebSocket/SSE + gzip + static cache | `${COMPANION_HTTP_PORT:-8080}` |
-| `backup` | Backup giornaliero `pg_dump` compresso con retention 7–14 giorni | — |
+*Real-time radial energy flow monitor, isometric hardware showcases, 6-hour & historical analytics, LIVE/SHADOW failsafe control, Home Assistant MQTT Auto-Discovery, and Telegram notifications.*
 
-## Avvio rapido con Docker Compose
+</div>
+
+---
+
+## 📸 Screenshots
+
+<p align="center">
+  <img src="docs/images/emerald-pv-showcase.jpg" alt="Emerald Control — Isometric PV Roof Showcase & Radial Energy Monitor" width="49%" />
+  <img src="docs/images/emerald-dashboard-overview.jpg" alt="Emerald Control — 6h Power Chart, KPI Cards & Node Details" width="49%" />
+</p>
+
+---
+
+## ✨ Key Features
+
+- **⚡ Interactive Radial Energy Monitor:** Animated source-colored power flows, multi-layer orb aura on active receiving nodes, 35 W deadband clamping, and Orbitron numeric typography.
+- **🏠 Isometric Node Showcases:** Click any node (**PV**, **Grid**, **Battery**, **Home**) to open the portalized detail drawer with live West/East MPPT strings, dual battery module telemetry, grid exchange metrics, and **16 individual Home Assistant appliance loads** via MQTT.
+- **🎛️ Full Remote EMS Control (`Impostazioni EMS`):**
+  - Switch between **`LIVE`** and **`SHADOW`** (`POST /api/v1/ems/mode` → ESP32 `/api/v1/manual`) with real-time visibility of `desired_mode`, `runtime_state` (`LIVE_ACTIVE` / `LIVE_FAILSAFE_HOLD` / `SHADOW`), and `fault_count_15m`.
+  - Tune SOC floors, seasonal thresholds, Charge First modes, Fog Protection parameters, and AUX1 relay directly from the UI.
+- **📊 Historical Analytics & PDF Reports:** Multi-day energy balance, self-sufficiency KPIs, strategy timeline bands, battery cycle/throughput tracking, and downloadable PDF reports.
+- **📡 Collector MQTT Energy Publisher & HA Auto-Discovery:** Publishes aggregated daily/live energy KPIs to MQTT with automatic Home Assistant Discovery and hot-reloadable broker settings from the UI.
+- **🔔 Smart Telegram Alerts:** Grace-buffered offline alerts, reboot detection, and distinct warning vs. error notifications for transient `LIVE_FAILSAFE_HOLD` vs. latched faults.
+
+---
+
+## 🏗️ Architecture
+
+```mermaid
+flowchart LR
+    ESP["SmartEMS-ESP32<br/>(v5.2.7 · 10.0.0.110)"]
+    MQTT["MQTT Broker"]
+    COL["Companion Collector<br/>(Async Ingestor + Energy Publisher)"]
+    DB[("SQLite / PostgreSQL<br/>Time-Series DB")]
+    API["Companion API<br/>(FastAPI · Auth + CSRF)"]
+    WEB["Emerald Control Web UI<br/>(React + ECharts + Vite)"]
+
+    ESP <--> MQTT
+    MQTT <--> COL
+    COL --> DB
+    DB --> API
+    API <-->|"REST Proxy + CSRF"| ESP
+    WEB <--> API
+```
+
+---
+
+## 🧰 Tech Stack
+
+| Layer | Technologies |
+| :--- | :--- |
+| **Web UI (`apps/web`)** | React 18, TypeScript, Vite, TanStack Query, ECharts, Vitest |
+| **API (`apps/api`)** | FastAPI, Pydantic v2, SQLAlchemy (async), `httpx`, WeasyPrint/ReportLab |
+| **Collector (`apps/collector`)** | `aiomqtt`, async ingestion engine, HA Auto-Discovery energy publisher |
+| **Domain (`packages/energy-domain`)** | Shared Pydantic telemetry/manual/decision models & notification rules |
+
+---
+
+## 🐳 Docker Deployment
 
 ```bash
-cd companion
+git clone https://github.com/RazorCopter/SmartEMS-Companion.git
+cd SmartEMS-Companion
 cp .env.example .env
-# Compilare in .env: POSTGRES_PASSWORD, COMPANION_SECRET_KEY,
-# COMPANION_ADMIN_PASSWORD, COMPANION_VIEWER_PASSWORD, MQTT_USER, MQTT_PASSWORD, ESP32_PASSWORD
+# Edit .env with ESP32_URL, MQTT_HOST, credentials, and ADMIN_PASSWORD
 docker compose up -d --build
 ```
 
-Accesso locale predefinito: `http://127.0.0.1:8080/`
+---
 
-Per test locale isolato con broker Mosquitto di sviluppo (`mosquitto-dev` su porta `11883`) e porte DB/API esposte:
+## 💻 Local Development & Testing
 
-```bash
-docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+### Backend (API & Collector)
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -e packages/energy-domain -e database -e apps/api -e apps/collector pytest
+pytest tests/test_api_and_pdf.py -q
 ```
 
-## Multi-architettura (`linux/amd64`, `linux/arm64`)
-
-Tutti i Dockerfile (`api`, `collector`, `web`, `backup`) e l'immagine ufficiale `timescale/timescaledb:2.17.2-pg16` supportano nativamente `linux/amd64` e `linux/arm64`. Build multi-arch con `docker buildx`:
-
-```bash
-docker buildx build --platform linux/amd64,linux/arm64 -f deploy/docker/Dockerfile.api .
+### Frontend (Web UI)
+```powershell
+cd apps/web
+npm ci
+npm test -- --run
+npm run build
 ```
 
-## Release version
+---
 
-For each Companion release, bump the same version in the API package's
-`companion_api/__init__.py`, the collector, database and energy-domain package
-metadata, the web package and lockfile, the Companion contracts metadata, and
-this README. The API and both dashboard themes read their version from the
-built packages. Verify the reported version after the container rebuild.
+## 🔗 Ecosystem
+
+- **[SmartEMS-ESP32](https://github.com/RazorCopter/SmartEMS-ESP32)** — Edge ESP32-S3 firmware (`v5.2.7-live-ESP32`) for Afore hybrid inverters.

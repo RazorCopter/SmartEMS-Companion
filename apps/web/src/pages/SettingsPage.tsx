@@ -1,9 +1,11 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Plug, Settings2 } from "lucide-react";
 import { apiFetch, type AuthUser } from "../lib/api";
 import { fmtTime } from "../lib/format";
 import { HelpTip } from "../components/HelpTip";
 import { PageHeader } from "../components/shared/PageHeader";
+import { HomeLoadsSettingsPanel } from "../components/settings/HomeLoadsSettingsPanel";
 import { useTheme } from "../theme/useTheme";
 
 interface Props {
@@ -13,6 +15,7 @@ interface Props {
 export function SettingsPage({ user }: Props) {
   const { resolvedScheme } = useTheme();
   const qc = useQueryClient();
+  const [settingsTab, setSettingsTab] = useState<"system" | "home_loads">("system");
   const { data, isLoading } = useQuery({
     queryKey: ["settings"],
     queryFn: () => apiFetch<any>("/api/v1/settings"),
@@ -193,6 +196,39 @@ export function SettingsPage({ user }: Props) {
         badges={<span className="chip shadow">Gestione Companion &amp; Relè AUX1</span>}
       />
 
+      <nav className="ems-tabs-bar" role="tablist" aria-label="Sezioni Impostazioni Companion" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))", marginBottom: 16 }}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={settingsTab === "system"}
+          className={`ems-tab-btn ${settingsTab === "system" ? "active" : ""}`}
+          onClick={() => setSettingsTab("system")}
+        >
+          <span className="ems-tab-icon"><Settings2 size={17} /></span>
+          <span className="ems-tab-text">
+            <strong>Sistema, MQTT &amp; AUX1</strong>
+            <small>Connessione ESP32, Broker MQTT, Preferenze &amp; Diagnostica</small>
+          </span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={settingsTab === "home_loads"}
+          className={`ems-tab-btn ${settingsTab === "home_loads" ? "active" : ""}`}
+          onClick={() => setSettingsTab("home_loads")}
+        >
+          <span className="ems-tab-icon"><Plug size={17} /></span>
+          <span className="ems-tab-text">
+            <strong>Utenze Casa (MQTT HA)</strong>
+            <small>Configura nomi, chiavi sensore, icone e soglie Watt</small>
+          </span>
+        </button>
+      </nav>
+
+      {settingsTab === "home_loads" ? (
+        <HomeLoadsSettingsPanel isAdmin={isAdmin} />
+      ) : (
+        <>
       {isLoading || !data ? (
         <div className="card">Caricamento configurazione...</div>
       ) : (
@@ -744,6 +780,8 @@ export function SettingsPage({ user }: Props) {
           </section>
         );
       })()}
+        </>
+      )}
     </>
   );
 }

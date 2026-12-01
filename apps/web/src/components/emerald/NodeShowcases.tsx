@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import {
   Coffee,
   Droplets,
@@ -18,6 +19,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { TelemetryLive } from "../PowerFlow";
+import { apiFetch } from "../../lib/api";
 import { fmtNum, fmtPct } from "../../lib/format";
 
 export interface HomeLoadsPayload {
@@ -26,31 +28,51 @@ export interface HomeLoadsPayload {
   detail?: Record<string, number> | null;
 }
 
-interface HomeApplianceSpec {
+export interface HomeApplianceConfig {
   key: string;
   label: string;
-  icon: LucideIcon;
+  icon: string;
   thresholds: [number, number, number]; // [yellow, orange, red]
   wide?: boolean;
+  enabled?: boolean;
 }
 
-const HOME_APPLIANCES: HomeApplianceSpec[] = [
-  { key: "gstation", label: "G-Station", icon: Gamepad2, thresholds: [100, 250, 400] },
-  { key: "bambulab", label: "BambuLab", icon: Printer, thresholds: [100, 300, 500] },
-  { key: "condizionatori", label: "Condizionatori", icon: Wind, thresholds: [300, 800, 1500] },
-  { key: "luci", label: "Luci", icon: Lightbulb, thresholds: [100, 300, 500] },
-  { key: "prese", label: "Prese", icon: Plug, thresholds: [500, 800, 1600] },
-  { key: "frigo", label: "Frigo", icon: Refrigerator, thresholds: [50, 100, 150] },
-  { key: "lavastoviglie", label: "Lavastoviglie", icon: Utensils, thresholds: [500, 1000, 1500] },
-  { key: "forni", label: "Forni", icon: Flame, thresholds: [500, 1000, 2000] },
-  { key: "caffettiera", label: "Caffettiera", icon: Coffee, thresholds: [100, 400, 800] },
-  { key: "lavatrice", label: "Lavatrice", icon: Waves, thresholds: [300, 800, 1500] },
-  { key: "lab", label: "Lab", icon: FlaskConical, thresholds: [150, 400, 800] },
-  { key: "g_server", label: "G-Server", icon: Server, thresholds: [50, 100, 150] },
-  { key: "pompa", label: "Pompa", icon: Droplets, thresholds: [50, 120, 150] },
-  { key: "playstation", label: "PlayStation", icon: Tv, thresholds: [50, 100, 150] },
-  { key: "ghost_load", label: "Ghost Load", icon: Ghost, thresholds: [50, 100, 150] },
-  { key: "hotwater", label: "HotWater", icon: Thermometer, thresholds: [100, 800, 2000], wide: true },
+export const HOME_APPLIANCE_ICONS: Record<string, { label: string; icon: LucideIcon }> = {
+  gamepad: { label: "Console / PC", icon: Gamepad2 },
+  printer: { label: "Stampante 3D", icon: Printer },
+  wind: { label: "Clima / Aria", icon: Wind },
+  lightbulb: { label: "Luci", icon: Lightbulb },
+  plug: { label: "Prese / Generico", icon: Plug },
+  refrigerator: { label: "Frigorifero", icon: Refrigerator },
+  utensils: { label: "Lavastoviglie", icon: Utensils },
+  flame: { label: "Forno / Induzione", icon: Flame },
+  coffee: { label: "Caffettiera", icon: Coffee },
+  waves: { label: "Lavatrice", icon: Waves },
+  flask: { label: "Laboratorio", icon: FlaskConical },
+  server: { label: "Server / NAS", icon: Server },
+  droplets: { label: "Pompa / Acqua", icon: Droplets },
+  tv: { label: "TV / Media", icon: Tv },
+  ghost: { label: "Standby / Ghost", icon: Ghost },
+  thermometer: { label: "Boiler / ACS", icon: Thermometer },
+};
+
+export const DEFAULT_HOME_APPLIANCES: HomeApplianceConfig[] = [
+  { key: "gstation", label: "G-Station", icon: "gamepad", thresholds: [100, 250, 400], wide: false, enabled: true },
+  { key: "bambulab", label: "BambuLab", icon: "printer", thresholds: [100, 300, 500], wide: false, enabled: true },
+  { key: "condizionatori", label: "Condizionatori", icon: "wind", thresholds: [300, 800, 1500], wide: false, enabled: true },
+  { key: "luci", label: "Luci", icon: "lightbulb", thresholds: [100, 300, 500], wide: false, enabled: true },
+  { key: "prese", label: "Prese", icon: "plug", thresholds: [500, 800, 1600], wide: false, enabled: true },
+  { key: "frigo", label: "Frigo", icon: "refrigerator", thresholds: [50, 100, 150], wide: false, enabled: true },
+  { key: "lavastoviglie", label: "Lavastoviglie", icon: "utensils", thresholds: [500, 1000, 1500], wide: false, enabled: true },
+  { key: "forni", label: "Forni", icon: "flame", thresholds: [500, 1000, 2000], wide: false, enabled: true },
+  { key: "caffettiera", label: "Caffettiera", icon: "coffee", thresholds: [100, 400, 800], wide: false, enabled: true },
+  { key: "lavatrice", label: "Lavatrice", icon: "waves", thresholds: [300, 800, 1500], wide: false, enabled: true },
+  { key: "lab", label: "Lab", icon: "flask", thresholds: [150, 400, 800], wide: false, enabled: true },
+  { key: "g_server", label: "G-Server", icon: "server", thresholds: [50, 100, 150], wide: false, enabled: true },
+  { key: "pompa", label: "Pompa", icon: "droplets", thresholds: [50, 120, 150], wide: false, enabled: true },
+  { key: "playstation", label: "PlayStation", icon: "tv", thresholds: [50, 100, 150], wide: false, enabled: true },
+  { key: "ghost_load", label: "Ghost Load", icon: "ghost", thresholds: [50, 100, 150], wide: false, enabled: true },
+  { key: "hotwater", label: "HotWater", icon: "thermometer", thresholds: [100, 800, 2000], wide: true, enabled: true },
 ];
 
 function applianceColor(w: number | null, thresholds: [number, number, number]): string {
@@ -727,40 +749,59 @@ export function HomeShowcase({
         </svg>
       </div>
 
-      {/* Consumi per Utenza (16 Home Assistant loads via MQTT) */}
-      <div className="em-appliances-section">
-        <div className="em-appliances-header">
-          <span>🔌 CONSUMI PER UTENZA</span>
-          <span className="em-appliances-status mono">
-            {homeLoads?.detail && Object.keys(homeLoads.detail).length > 0 ? "MQTT Live" : "In attesa MQTT HA"}
-          </span>
-        </div>
-        <div className="em-appliances-grid">
-          {HOME_APPLIANCES.map((item) => {
-            const Icon = item.icon;
-            const rawVal = homeLoads?.detail?.[item.key];
-            const val = typeof rawVal === "number" && Number.isFinite(rawVal) ? rawVal : null;
-            const color = applianceColor(val, item.thresholds);
-            const isHot = val != null && val > item.thresholds[1];
-            return (
-              <div
-                key={item.key}
-                className={`em-appliance-card ${item.wide ? "em-appliance-wide" : ""} ${isHot ? "em-appliance-hot" : ""}`}
-                style={{ borderColor: val != null && val > item.thresholds[0] ? `${color}44` : undefined }}
-              >
-                <span className="em-appliance-ico" style={{ color, background: `${color}1a` }}>
-                  <Icon size={15} aria-hidden={true} />
+      {/* Consumi per Utenza (Home Assistant loads via MQTT, configurabili da Impostazioni -> Utenze Casa) */}
+      <HomeAppliancesGrid homeLoads={homeLoads} />
+    </div>
+  );
+}
+
+function HomeAppliancesGrid({ homeLoads }: { homeLoads?: HomeLoadsPayload | null }) {
+  const cfgQuery = useQuery({
+    queryKey: ["settings-home-loads"],
+    queryFn: () => apiFetch<{ items: HomeApplianceConfig[] }>("/api/v1/settings/home-loads"),
+    staleTime: 60000,
+    retry: false,
+  });
+
+  const appliances = (cfgQuery.data?.items ?? DEFAULT_HOME_APPLIANCES).filter((item) => item.enabled !== false);
+
+  return (
+    <div className="em-appliances-section">
+      <div className="em-appliances-header">
+        <span>🔌 CONSUMI PER UTENZA</span>
+        <span className="em-appliances-status mono">
+          {homeLoads?.detail && Object.keys(homeLoads.detail).length > 0 ? "MQTT Live" : "In attesa MQTT HA"}
+        </span>
+      </div>
+      <div className="em-appliances-grid">
+        {appliances.map((item) => {
+          const Icon = HOME_APPLIANCE_ICONS[item.icon]?.icon ?? Plug;
+          const rawVal = homeLoads?.detail?.[item.key];
+          const val = typeof rawVal === "number" && Number.isFinite(rawVal) ? rawVal : null;
+          const thresholds: [number, number, number] =
+            Array.isArray(item.thresholds) && item.thresholds.length === 3
+              ? [Number(item.thresholds[0]), Number(item.thresholds[1]), Number(item.thresholds[2])]
+              : [100, 300, 600];
+          const color = applianceColor(val, thresholds);
+          const isHot = val != null && val > thresholds[1];
+          return (
+            <div
+              key={item.key}
+              className={`em-appliance-card ${item.wide ? "em-appliance-wide" : ""} ${isHot ? "em-appliance-hot" : ""}`}
+              style={{ borderColor: val != null && val > thresholds[0] ? `${color}44` : undefined }}
+            >
+              <span className="em-appliance-ico" style={{ color, background: `${color}1a` }}>
+                <Icon size={15} aria-hidden={true} />
+              </span>
+              <div className="em-appliance-info">
+                <span className="em-appliance-name">{item.label}</span>
+                <span className="em-appliance-val em-num-tech" style={{ color: val != null ? color : "var(--text-muted)" }}>
+                  {val != null ? `${Math.round(val)} W` : "—"}
                 </span>
-                <div className="em-appliance-info">
-                  <span className="em-appliance-name">{item.label}</span>
-                  <span className="em-appliance-val em-num-tech" style={{ color: val != null ? color : "var(--text-muted)" }}>
-                    {val != null ? `${Math.round(val)} W` : "—"}
-                  </span>
-                </div>
               </div>
-            );
-          })}
-        </div>
+            </div>
+          );
+        })}
       </div>
     </div>
   );

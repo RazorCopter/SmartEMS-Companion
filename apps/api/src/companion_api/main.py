@@ -1100,6 +1100,85 @@ async def update_mqtt_settings(
     return {"ok": True, "config": _merge_mqtt_config(cfg, value_json)}
 
 
+DEFAULT_HOME_LOADS: list[dict[str, Any]] = [
+    {"key": "gstation", "label": "G-Station", "icon": "gamepad", "thresholds": [100, 250, 400], "wide": False, "enabled": True},
+    {"key": "bambulab", "label": "BambuLab", "icon": "printer", "thresholds": [100, 300, 500], "wide": False, "enabled": True},
+    {"key": "condizionatori", "label": "Condizionatori", "icon": "wind", "thresholds": [300, 800, 1500], "wide": False, "enabled": True},
+    {"key": "luci", "label": "Luci", "icon": "lightbulb", "thresholds": [100, 300, 500], "wide": False, "enabled": True},
+    {"key": "prese", "label": "Prese", "icon": "plug", "thresholds": [500, 800, 1600], "wide": False, "enabled": True},
+    {"key": "frigo", "label": "Frigo", "icon": "refrigerator", "thresholds": [50, 100, 150], "wide": False, "enabled": True},
+    {"key": "lavastoviglie", "label": "Lavastoviglie", "icon": "utensils", "thresholds": [500, 1000, 1500], "wide": False, "enabled": True},
+    {"key": "forni", "label": "Forni", "icon": "flame", "thresholds": [500, 1000, 2000], "wide": False, "enabled": True},
+    {"key": "caffettiera", "label": "Caffettiera", "icon": "coffee", "thresholds": [100, 400, 800], "wide": False, "enabled": True},
+    {"key": "lavatrice", "label": "Lavatrice", "icon": "waves", "thresholds": [300, 800, 1500], "wide": False, "enabled": True},
+    {"key": "lab", "label": "Lab", "icon": "flask", "thresholds": [150, 400, 800], "wide": False, "enabled": True},
+    {"key": "g_server", "label": "G-Server", "icon": "server", "thresholds": [50, 100, 150], "wide": False, "enabled": True},
+    {"key": "pompa", "label": "Pompa", "icon": "droplets", "thresholds": [50, 120, 150], "wide": False, "enabled": True},
+    {"key": "playstation", "label": "PlayStation", "icon": "tv", "thresholds": [50, 100, 150], "wide": False, "enabled": True},
+    {"key": "ghost_load", "label": "Ghost Load", "icon": "ghost", "thresholds": [50, 100, 150], "wide": False, "enabled": True},
+    {"key": "hotwater", "label": "HotWater", "icon": "thermometer", "thresholds": [100, 800, 2000], "wide": True, "enabled": True},
+]
+
+
+class HomeLoadItemModel(BaseModel):
+    key: str = Field(..., min_length=1, max_length=64)
+    label: str = Field(..., min_length=1, max_length=64)
+    icon: str = Field(default="plug", max_length=32)
+    thresholds: list[int] = Field(default_factory=lambda: [100, 300, 600], min_length=3, max_length=3)
+    wide: bool = False
+    enabled: bool = True
+
+
+class HomeLoadsSettingsRequest(BaseModel):
+    items: list[HomeLoadItemModel] = Field(default_factory=list, max_length=64)
+
+
+@app.get("/api/v1/settings/home-loads")
+async def get_home_loads_settings(
+    _user: SessionInfo = Depends(require_viewer),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    row = await session.get(CompanionSetting, "home_loads_config")
+    if row and isinstance(row.value_json, dict) and isinstance(row.value_json.get("items"), list):
+        return {"items": row.value_json["items"], "is_default": False}
+    return {"items": DEFAULT_HOME_LOADS, "is_default": True}
+
+
+@app.post("/api/v1/settings/home-loads")
+async def update_home_loads_settings(
+    body: HomeLoadsSettingsRequest,
+    _admin: SessionInfo = Depends(require_admin_csrf),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    cleaned: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for item in body.items:
+        k = item.key.strip().lower().replace(" ", "_")
+        if not k or k in seen:
+            continue
+        seen.add(k)
+        t0, t1, t2 = sorted(max(0, int(v)) for v in item.thresholds[:3])
+        cleaned.append({
+            "key": k,
+            "label": item.label.strip() or k,
+            "icon": item.icon.strip() or "plug",
+            "thresholds": [t0, t1, t2],
+            "wide": bool(item.wide),
+            "enabled": bool(item.enabled),
+        })
+    value_json = {
+        "items": cleaned,
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    row = await session.get(CompanionSetting, "home_loads_config")
+    if row is None:
+        session.add(CompanionSetting(key="home_loads_config", value_json=value_json))
+    else:
+        row.value_json = value_json
+    await session.commit()
+    return {"ok": True, "items": cleaned}
+
+
 class EmsOperatingModeRequest(BaseModel):
     mode: Literal["LIVE", "SHADOW"]
 

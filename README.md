@@ -16,6 +16,20 @@
 
 ---
 
+## 📸 Screenshots
+
+### Dashboard Live — Emerald Control (Widescreen)
+<p align="center">
+  <img src="docs/images/dashboard-live.jpg" alt="SmartEMS-Companion — Dashboard Live Emerald Control" width="100%" />
+</p>
+
+### Dettaglio Nodo — Utenze Casa & 16 Carichi MQTT Live
+<p align="center">
+  <img src="docs/images/home-node-detail.jpg" alt="SmartEMS-Companion — Dettaglio Nodo Utenze Casa" width="420" />
+</p>
+
+---
+
 ## ✨ Key Features
 
 - **⚡ Interactive Radial Energy Monitor:** Animated source-colored power flows, multi-layer orb aura on active receiving nodes, 35 W deadband clamping, and Orbitron numeric typography.

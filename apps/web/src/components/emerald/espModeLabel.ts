@@ -3,7 +3,7 @@ export type EspTone = "ok" | "warn" | "shadow" | "neutral";
 export interface EspControlStatus {
   modeLabel: string;
   modeTone: EspTone;
-  realControlValue: "Abilitato" | "Disabilitato" | "N/D";
+  realControlValue: "Abilitato" | "Disabilitato" | "Sospeso (Failsafe)" | "N/D";
   realControlTone: EspTone;
   pillTone: "ok" | "warn" | "shadow" | "info";
 }
@@ -22,6 +22,15 @@ export function espControlStatus(snapshot?: {
       realControlValue: "N/D",
       realControlTone: "neutral",
       pillTone: "info",
+    };
+  }
+  if (detail?.runtime_state === "LIVE_FAILSAFE_HOLD") {
+    return {
+      modeLabel: "ESP · LIVE · Failsafe Hold",
+      modeTone: "warn",
+      realControlValue: "Sospeso (Failsafe)",
+      realControlTone: "warn",
+      pillTone: "warn",
     };
   }
   if (detail?.operating_mode === "SHADOW") {

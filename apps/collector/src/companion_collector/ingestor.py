@@ -1069,15 +1069,28 @@ class IngestionEngine:
         mode_now = man.operating_mode
         if mode_now and self.state.last_operating_mode and mode_now != self.state.last_operating_mode:
             ts = man.timestamp or now
+            meta = {
+                "from": self.state.last_operating_mode,
+                "to": mode_now,
+                "live_lock": man.live_lock,
+                "desired_mode": man.desired_mode,
+                "runtime_state": man.runtime_state,
+                "fault_count_15m": man.fault_count_15m,
+            }
             if self.state.last_operating_mode == "LIVE" and mode_now == "SHADOW":
+                is_hold = man.runtime_state == "LIVE_FAILSAFE_HOLD"
                 await self._emit_event(
                     session,
                     occurred_at=ts,
                     event_type="MODE_FALLBACK_SHADOW",
-                    severity="error",
-                    title="Cambio modalità inatteso: LIVE → SHADOW",
-                    detail=f"Motivo ESP32: {man.live_lock or 'N/D'}",
-                    metadata={"from": "LIVE", "to": "SHADOW", "live_lock": man.live_lock},
+                    severity="warning" if is_hold else "error",
+                    title=(
+                        "Failsafe temporaneo: LIVE → Failsafe Hold (auto-recovery attivo)"
+                        if is_hold
+                        else "Cambio modalità inatteso: LIVE → SHADOW"
+                    ),
+                    detail=f"Motivo ESP32: {man.live_lock or man.runtime_state or 'N/D'}",
+                    metadata=meta,
                 )
             elif self.state.last_operating_mode == "SHADOW" and mode_now == "LIVE":
                 await self._emit_event(
@@ -1086,8 +1099,8 @@ class IngestionEngine:
                     event_type="MODE_LIVE_ACTIVE",
                     severity="info",
                     title="Modalità LIVE attivata",
-                    detail=f"Stato: {man.live_lock or 'LIVE'}",
-                    metadata={"from": "SHADOW", "to": "LIVE", "live_lock": man.live_lock},
+                    detail=f"Stato: {man.runtime_state or man.live_lock or 'LIVE'}",
+                    metadata=meta,
                 )
         if mode_now:
             self.state.last_operating_mode = mode_now

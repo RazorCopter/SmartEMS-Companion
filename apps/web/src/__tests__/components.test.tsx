@@ -264,5 +264,19 @@ describe("espControlStatus", () => {
     expect(nativeSelfUse.modeTone).toBe("shadow");
     expect(nativeSelfUse.realControlTone).toBe("shadow");
     expect(nativeSelfUse.pillTone).toBe("shadow");
+
+    const failsafeHold = espControlStatus({
+      recorded_at: nowIso,
+      detail: {
+        operating_mode: "SHADOW",
+        desired_mode: "LIVE",
+        runtime_state: "LIVE_FAILSAFE_HOLD",
+        timestamp: nowIso,
+      },
+    });
+    expect(failsafeHold.modeLabel).toBe("ESP · LIVE · Failsafe Hold");
+    expect(failsafeHold.modeTone).toBe("warn");
+    expect(failsafeHold.realControlValue).toBe("Sospeso (Failsafe)");
+    expect(failsafeHold.pillTone).toBe("warn");
   });
 });

@@ -1100,6 +1100,50 @@ async def update_mqtt_settings(
     return {"ok": True, "config": _merge_mqtt_config(cfg, value_json)}
 
 
+class EmsOperatingModeRequest(BaseModel):
+    mode: Literal["LIVE", "SHADOW"]
+
+
+@app.post("/api/v1/ems/mode")
+async def update_esp32_operating_mode(
+    body: EmsOperatingModeRequest,
+    request: Request,
+    _admin: SessionInfo = Depends(require_admin_csrf),
+) -> dict[str, Any]:
+    cfg: ApiSettings = request.app.state.settings
+    auth = httpx.BasicAuth(cfg.esp32_username, cfg.esp32_password) if cfg.esp32_password else None
+    try:
+        async with httpx.AsyncClient(base_url=cfg.esp32_url, auth=auth, timeout=6.0) as client:
+            r = await client.post(
+                "/api/v1/manual",
+                json={"action": "mode", "payload": {"mode": body.mode}},
+                headers={"X-Requested-With": "AforeEMS"},
+            )
+            if not r.is_success:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"ESP32 ha rifiutato il cambio modalità ({body.mode}): {r.text[:160]}",
+                )
+            data = r.json()
+            manual: dict[str, Any] = data if isinstance(data, dict) else {}
+            try:
+                r_man = await client.get("/api/v1/manual")
+                if r_man.is_success:
+                    manual = r_man.json()
+            except Exception:
+                pass
+            return {
+                "ok": bool(data.get("accepted", True)) if isinstance(data, dict) else True,
+                "mode": body.mode,
+                "manual": manual,
+                "detail": data,
+            }
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Errore cambio modalità su ESP32: {str(exc)[:160]}") from exc
+
+
 @app.post("/api/v1/ems/aux1")
 async def control_esp32_aux1(
     body: AuxControlRequest,

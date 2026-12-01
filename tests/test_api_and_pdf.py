@@ -92,3 +92,27 @@ def test_user_theme_preferences_validation_and_isolation():
         "reduced_motion": True,
     }
     assert _user_prefs_key("admin") != _user_prefs_key("viewer")
+
+
+def test_ems_operating_mode_request_and_manual_payload():
+    from pydantic import ValidationError
+    from companion_api.main import EmsOperatingModeRequest
+    from energy_domain.models import ManualStatePayload
+
+    assert EmsOperatingModeRequest(mode="LIVE").mode == "LIVE"
+    assert EmsOperatingModeRequest(mode="SHADOW").mode == "SHADOW"
+    with pytest.raises(ValidationError):
+        EmsOperatingModeRequest(mode="INVALID")  # type: ignore[arg-type]
+
+    man = ManualStatePayload.model_validate(
+        {
+            "operating_mode": "SHADOW",
+            "desired_mode": "LIVE",
+            "runtime_state": "LIVE_FAILSAFE_HOLD",
+            "fault_count_15m": 1,
+            "live_lock": "RS485_HOLD",
+        }
+    )
+    assert man.desired_mode == "LIVE"
+    assert man.runtime_state == "LIVE_FAILSAFE_HOLD"
+    assert man.fault_count_15m == 1

@@ -252,6 +252,7 @@ export function EmsSettingsPage({ user }: Props) {
   const [initial, setInitial] = useState<EmsPolicyForm | null>(null);
   const [form, setForm] = useState<EmsPolicyForm | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [pendingOperatingMode, setPendingOperatingMode] = useState<"LIVE" | "SHADOW" | null>(null);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
@@ -293,6 +294,34 @@ export function EmsSettingsPage({ user }: Props) {
     },
   });
 
+  const modeMutation = useMutation({
+    mutationFn: (mode: "LIVE" | "SHADOW") =>
+      apiFetch<{ ok: boolean; mode: "LIVE" | "SHADOW"; manual: Record<string, any> }>("/api/v1/ems/mode", {
+        method: "POST",
+        body: JSON.stringify({ mode }),
+      }),
+    onSuccess: (res) => {
+      setPendingOperatingMode(null);
+      setFeedback({
+        ok: true,
+        text:
+          res.mode === "LIVE"
+            ? "Modalità LIVE richiesta all'ESP32 (desired_mode salvato in NVS e preflight avviato)."
+            : "ESP32 riportato in modalità SHADOW (sola lettura / inverter rilasciato).",
+      });
+      qc.invalidateQueries({ queryKey: ["esp32-ems-policy"] });
+      qc.invalidateQueries({ queryKey: ["live"] });
+      qc.invalidateQueries({ queryKey: ["system-status"] });
+    },
+    onError: (err) => {
+      setPendingOperatingMode(null);
+      setFeedback({
+        ok: false,
+        text: err instanceof Error ? err.message : "Errore durante il cambio modalità ESP32",
+      });
+    },
+  });
+
   function updateField<K extends keyof EmsPolicyForm>(key: K, value: EmsPolicyForm[K]) {
     setFeedback(null);
     setForm((prev) => (prev ? { ...prev, [key]: value } : prev));
@@ -321,6 +350,12 @@ export function EmsSettingsPage({ user }: Props) {
   }
 
   const manual = policyQuery.data?.manual ?? {};
+  const currentOperatingMode: "LIVE" | "SHADOW" = manual.operating_mode === "LIVE" ? "LIVE" : "SHADOW";
+  const desiredMode: string = manual.desired_mode || currentOperatingMode;
+  const runtimeState: string = manual.runtime_state || currentOperatingMode;
+  const isFailsafeHold = runtimeState === "LIVE_FAILSAFE_HOLD";
+  const faultCount15m = typeof manual.fault_count_15m === "number" ? manual.fault_count_15m : null;
+  const liveLock: string | null = typeof manual.live_lock === "string" && manual.live_lock ? manual.live_lock : null;
   const activePreset = form ? presetFromPolicy(form) : "self_use_native";
   const showChargeFirstOptions = form ? form.strategy === 1 || form.predictive === 1 : false;
   const winterStartParts = splitMmDd(form?.winter_start ?? 1025);
@@ -333,14 +368,16 @@ export function EmsSettingsPage({ user }: Props) {
         subtitle="Configurazione live del motore decisionale ESP32: modalità, corrente batteria e stagionalità"
         badges={
           <>
-            <span className={`chip ${manual.operating_mode === "LIVE" ? "ok" : "warn"}`}>
+            <span className={`chip ${currentOperatingMode === "LIVE" && !isFailsafeHold ? "ok" : "warn"}`}>
               <Cpu size={13} />
               <span>
-                {manual.operating_mode === "LIVE"
-                  ? manual.live_delegated_native
-                    ? "LIVE · Self-Use Nativo"
-                    : "LIVE · ExtEMS"
-                  : manual.operating_mode || "ESP32"}
+                {isFailsafeHold
+                  ? "LIVE · Failsafe Hold"
+                  : currentOperatingMode === "LIVE"
+                    ? manual.live_delegated_native
+                      ? "LIVE · Self-Use Nativo"
+                      : "LIVE · ExtEMS"
+                    : manual.operating_mode || "SHADOW"}
               </span>
             </span>
             {!isAdmin && <span className="chip">Sola lettura (Viewer)</span>}
@@ -379,6 +416,102 @@ export function EmsSettingsPage({ user }: Props) {
         </div>
       ) : (
         <>
+          {/* 0. CONTROLLO AUTORITÀ ESP32: SHADOW / LIVE */}
+          <section className="card">
+            <div className="card-header">
+              <div>
+                <h2 className="card-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <ShieldAlert size={17} />
+                  <span>Controllo ESP32 · Modalità SHADOW / LIVE</span>
+                </h2>
+                <p className="card-sub">
+                  Attiva o disattiva l'attuazione reale sull'inverter (con failsafe automatico e persistenza NVS)
+                </p>
+              </div>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                <span className="badge measured">Target NVS: {desiredMode}</span>
+                <span className="badge measured">Stato: {runtimeState}</span>
+                {faultCount15m !== null && (
+                  <span className="badge measured">Fault 15m: {faultCount15m}</span>
+                )}
+              </div>
+            </div>
+
+            {liveLock && liveLock !== "LIVE" && liveLock !== "NONE" && (
+              <div
+                className="ems-subpanel"
+                style={{
+                  marginBottom: 12,
+                  marginTop: 0,
+                  borderColor: "rgba(251, 191, 36, 0.4)",
+                  background: "rgba(251, 191, 36, 0.08)",
+                }}
+              >
+                <div className="ems-subpanel-title" style={{ color: "#fbbf24" }}>
+                  <AlertTriangle size={15} />
+                  <span>Stato / Blocco ESP32: {liveLock}</span>
+                </div>
+                <p className="card-sub" style={{ marginTop: 4 }}>
+                  {isFailsafeHold
+                    ? "Failsafe temporaneo attivo: l'ESP32 rientrerà automaticamente in LIVE_ACTIVE dopo 45 s di telemetria pulita."
+                    : "Seleziona LIVE qui sotto per sbloccare un eventuale fault latchato e riavviare il controllo reale."}
+                </p>
+              </div>
+            )}
+
+            <div className="ems-choice-row" style={{ marginTop: 4 }}>
+              <button
+                type="button"
+                disabled={!isAdmin || modeMutation.isPending || (currentOperatingMode === "SHADOW" && desiredMode === "SHADOW")}
+                className={`ems-choice-btn ${currentOperatingMode === "SHADOW" && !isFailsafeHold ? "active" : ""}`}
+                style={
+                  currentOperatingMode === "SHADOW" && !isFailsafeHold
+                    ? { borderColor: "#f59e0b", background: "rgba(245, 158, 11, 0.14)" }
+                    : undefined
+                }
+                onClick={() => {
+                  setFeedback(null);
+                  setPendingOperatingMode("SHADOW");
+                }}
+              >
+                <strong style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                  <span>SHADOW · Sola lettura / Simulazione</span>
+                  {currentOperatingMode === "SHADOW" && !isFailsafeHold && (
+                    <Check size={14} style={{ marginLeft: "auto", color: "#fbbf24" }} />
+                  )}
+                </strong>
+                <span>
+                  Nessuna scrittura di potenza verso l'inverter: rilascia il controllo in Self-Use nativo e calcola solo decisioni simulate.
+                </span>
+              </button>
+
+              <button
+                type="button"
+                disabled={!isAdmin || modeMutation.isPending || (currentOperatingMode === "LIVE" && !isFailsafeHold && desiredMode === "LIVE")}
+                className={`ems-choice-btn ${currentOperatingMode === "LIVE" && !isFailsafeHold ? "active" : ""}`}
+                style={
+                  currentOperatingMode === "LIVE" && !isFailsafeHold
+                    ? { borderColor: "#10b981", background: "rgba(16, 185, 129, 0.14)" }
+                    : undefined
+                }
+                onClick={() => {
+                  setFeedback(null);
+                  setPendingOperatingMode("LIVE");
+                }}
+              >
+                <strong style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                  <span>LIVE · Controllo reale attivo</span>
+                  {currentOperatingMode === "LIVE" && !isFailsafeHold && (
+                    <Check size={14} style={{ marginLeft: "auto", color: "#34d399" }} />
+                  )}
+                </strong>
+                <span>
+                  Abilita il controllo reale ESP32 sull'inverter (persistito in NVS), sblocca eventuali fault e attiva l'auto-recovery Failsafe.
+                </span>
+              </button>
+            </div>
+          </section>
+
           {/* 1. MODALITÀ & STRATEGIA */}
           <section className="card">
             <div className="card-header">
@@ -888,6 +1021,63 @@ export function EmsSettingsPage({ user }: Props) {
                 onClick={confirmAndSend}
               >
                 {saveMutation.isPending ? "Invio in corso..." : "SÌ, Invia all'ESP32"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODALE CONFERMA CAMBIO MODALITÀ SHADOW / LIVE */}
+      {pendingOperatingMode && (
+        <div className="ems-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="ems-mode-confirm-title">
+          <div className="ems-modal-card">
+            <div className="ems-modal-head">
+              <AlertTriangle size={22} style={{ color: pendingOperatingMode === "LIVE" ? "#10b981" : "#fbbf24" }} />
+              <div>
+                <h3 id="ems-mode-confirm-title">
+                  {pendingOperatingMode === "LIVE"
+                    ? "Attivare la modalità LIVE sull'ESP32?"
+                    : "Riportare l'ESP32 in modalità SHADOW?"}
+                </h3>
+                <p className="card-sub">
+                  {pendingOperatingMode === "LIVE"
+                    ? "L'ESP32 salverà desired_mode=LIVE in NVS, sbloccherà eventuali fault latchati e avvierà il controllo reale con Failsafe automatico."
+                    : "L'ESP32 rilascerà subito l'inverter in Self-Use nativo e salverà desired_mode=SHADOW in NVS."}
+                </p>
+              </div>
+            </div>
+
+            <div className="ems-diff-list">
+              <div className="ems-diff-row">
+                <span className="ems-diff-label">Modalità operativa</span>
+                <span className="ems-diff-vals mono">
+                  <span className="ems-diff-old">{currentOperatingMode}</span>
+                  <span>→</span>
+                  <strong className="ems-diff-new">{pendingOperatingMode}</strong>
+                </span>
+              </div>
+            </div>
+
+            <div className="ems-modal-actions">
+              <button
+                type="button"
+                className="btn"
+                disabled={modeMutation.isPending}
+                onClick={() => setPendingOperatingMode(null)}
+              >
+                NO, Annulla
+              </button>
+              <button
+                type="button"
+                className="btn primary"
+                disabled={modeMutation.isPending}
+                onClick={() => modeMutation.mutate(pendingOperatingMode)}
+              >
+                {modeMutation.isPending
+                  ? "Invio comando..."
+                  : pendingOperatingMode === "LIVE"
+                    ? "SÌ, Attiva LIVE"
+                    : "SÌ, Passa a SHADOW"}
               </button>
             </div>
           </div>

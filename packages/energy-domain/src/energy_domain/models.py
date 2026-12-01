@@ -276,6 +276,9 @@ class ManualStatePayload(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     operating_mode: str | None = None
+    desired_mode: str | None = None
+    runtime_state: str | None = None
+    fault_count_15m: int | None = None
     live_lock: str | None = None
     aux1: str | None = None
     physical_feedback: Any = None

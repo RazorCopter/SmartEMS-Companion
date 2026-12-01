@@ -16,15 +16,6 @@
 
 ---
 
-## 📸 Screenshots
-
-<p align="center">
-  <img src="docs/images/emerald-pv-showcase.jpg" alt="Emerald Control — Isometric PV Roof Showcase & Radial Energy Monitor" width="49%" />
-  <img src="docs/images/emerald-dashboard-overview.jpg" alt="Emerald Control — 6h Power Chart, KPI Cards & Node Details" width="49%" />
-</p>
-
----
-
 ## ✨ Key Features
 
 - **⚡ Interactive Radial Energy Monitor:** Animated source-colored power flows, multi-layer orb aura on active receiving nodes, 35 W deadband clamping, and Orbitron numeric typography.

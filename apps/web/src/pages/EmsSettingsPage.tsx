@@ -50,8 +50,8 @@ interface EmsPolicyForm {
   fog_off_rad_w: number;
   fog_off_spread_x10: number;
   fog_off_ratio_pct: number;
-  deadband: number;
-  ramp: number;
+  deadband_w: number;
+  ramp_w_s: number;
 }
 
 type ModePresetId =
@@ -200,8 +200,8 @@ const FIELD_LABELS: Record<keyof EmsPolicyForm, string> = {
   fog_off_rad_w: "Soglia sblocco radiazione (W/m²)",
   fog_off_spread_x10: "Soglia sblocco spread (°C)",
   fog_off_ratio_pct: "Soglia sblocco ratio FV (%)",
-  deadband: "Deadband regolazione (W)",
-  ramp: "Rampa potenza (W/s)",
+  deadband_w: "Deadband regolazione (W)",
+  ramp_w_s: "Rampa potenza (W/s)",
 };
 
 const STRATEGY_NAMES = ["Self Use", "Charge First", "Native Inverter", "Safe Mode", "Target SOC", "Maintenance"];
@@ -228,9 +228,9 @@ function formatDiffVal(key: keyof EmsPolicyForm, val: number): string {
       return `${val}:00`;
     case "fog_off_ratio_pct":
       return `${val}%`;
-    case "deadband":
+    case "deadband_w":
       return `${val} W`;
-    case "ramp":
+    case "ramp_w_s":
       return `${val} W/s`;
     case "surplus_only":
       return val === 1 ? "Solo surplus FV" : "Tutto il FV in batteria";
@@ -285,8 +285,8 @@ function extractForm(pol: Record<string, any>): EmsPolicyForm {
     fog_off_rad_w: Number(pol.fog_off_rad_w ?? 250),
     fog_off_spread_x10: Number(pol.fog_off_spread_x10 ?? 25),
     fog_off_ratio_pct: Number(pol.fog_off_ratio_pct ?? 75),
-    deadband: Number(pol.deadband ?? 20),
-    ramp: Number(pol.ramp ?? 250),
+    deadband_w: Number(pol.deadband_w ?? 20),
+    ramp_w_s: Number(pol.ramp_w_s ?? 250),
   };
 }
 
@@ -508,8 +508,8 @@ export function EmsSettingsPage({ user }: Props) {
                     "fog_off_spread_x10",
                     "fog_off_ratio_pct",
                     "surplus_damping",
-                    "deadband",
-                    "ramp",
+                    "deadband_w",
+                    "ramp_w_s",
                   ],
                 },
               ]
@@ -1245,7 +1245,7 @@ export function EmsSettingsPage({ user }: Props) {
                 <div className="ems-slider-row">
                   <div className="ems-slider-head">
                     <span>Deadband regolazione rete</span>
-                    <strong className="mono">{form.deadband} W</strong>
+                    <strong className="mono">{form.deadband_w} W</strong>
                   </div>
                   <input
                     type="range"
@@ -1253,15 +1253,15 @@ export function EmsSettingsPage({ user }: Props) {
                     max={150}
                     step={5}
                     disabled={!isAdmin}
-                    value={form.deadband}
-                    onChange={(e) => updateField("deadband", Number(e.target.value))}
+                    value={form.deadband_w}
+                    onChange={(e) => updateField("deadband_w", Number(e.target.value))}
                   />
                 </div>
 
                 <div className="ems-slider-row">
                   <div className="ems-slider-head">
                     <span>Rampa variazione setpoint</span>
-                    <strong className="mono">{form.ramp} W/s</strong>
+                    <strong className="mono">{form.ramp_w_s} W/s</strong>
                   </div>
                   <input
                     type="range"
@@ -1269,8 +1269,8 @@ export function EmsSettingsPage({ user }: Props) {
                     max={1500}
                     step={25}
                     disabled={!isAdmin}
-                    value={form.ramp}
-                    onChange={(e) => updateField("ramp", Number(e.target.value))}
+                    value={form.ramp_w_s}
+                    onChange={(e) => updateField("ramp_w_s", Number(e.target.value))}
                   />
                 </div>
               </div>

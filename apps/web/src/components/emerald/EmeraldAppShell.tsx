@@ -15,7 +15,6 @@ import {
   LogOut,
   Menu,
   Moon,
-  Scale,
   Server,
   Settings,
   ShieldCheck,
@@ -375,12 +374,12 @@ export function EmeraldAppShell({ user, system, theme, onToggleTheme, onLogout }
             <Activity size={17} />
             <span>Decisioni</span>
           </NavLink>
-          <NavLink to="/confronto-sem" className={({ isActive }) => `mobile-bottom-item ${isActive ? "active" : ""}`}>
-            <Scale size={17} />
-            <span>SEM</span>
+          <NavLink to="/ems" className={({ isActive }) => `mobile-bottom-item ${isActive ? "active" : ""}`}>
+            <Cpu size={17} />
+            <span>EMS</span>
           </NavLink>
           <button type="button" className="mobile-bottom-item" onClick={() => setMobileMenuOpen(true)}>
-            <Cpu size={17} />
+            <Menu size={17} />
             <span>Altro</span>
           </button>
         </nav>

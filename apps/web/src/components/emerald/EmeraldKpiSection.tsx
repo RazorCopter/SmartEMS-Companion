@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { BatteryCharging, Coins, Home, PlugZap, Sun } from "lucide-react";
+import { BatteryCharging, Home, PlugZap, Sun } from "lucide-react";
 import { apiFetch } from "../../lib/api";
 import { fmtKwh, fmtNum, fmtPct } from "../../lib/format";
 import {
@@ -166,11 +166,6 @@ export function EmeraldKpiSection({ kpis, battPowerW, formulas, section = "all" 
     selfProducedKwh != null
       ? selfProducedKwh * importEur + Math.max(0, kpis.gridExportKwh ?? 0) * exportEur
       : null;
-  const avoidedCostEur = selfProducedKwh != null ? selfProducedKwh * importEur : null;
-  const exportRevenueEur = kpis.gridExportKwh != null ? Math.max(0, kpis.gridExportKwh) * exportEur : null;
-  const gridCostEur = kpis.gridImportKwh != null ? Math.max(0, kpis.gridImportKwh) * importEur : null;
-  const fmtEur = (val: number | null, sign = "") =>
-    val == null || !Number.isFinite(val) ? "—" : `${sign}${val.toFixed(2).replace(".", ",")} €`;
 
   const capacityWh = 10240;
   const battEtaText = (() => {
@@ -409,63 +404,6 @@ export function EmeraldKpiSection({ kpis, battPowerW, formulas, section = "all" 
           </div>
         </article>
       </section>
-      )}
-
-      {/* WIDGET ECONOMICO GIORNALIERO (€) */}
-      {showDaily && (
-        <section className="em-card em-econ-card" aria-label="Bilancio economico giornaliero">
-          <div className="em-econ-head">
-            <span className="em-spark-label label-with-tip">
-              <Coins size={15} style={{ color: "#10f5a0" }} aria-hidden="true" />
-              <span>Bilancio Economico Oggi</span>
-              <HelpTip
-                id="tip-em-econ-day"
-                title="Bilancio Economico Oggi"
-                text="Calcolato in tempo reale usando le tariffe €/kWh configurate in Impostazioni: Risparmio = (kWh autoconsumati × Acquisto) + (kWh immessi × Immissione)."
-                align="left"
-              />
-            </span>
-            <span className="em-prov-tag mono">
-              Acq. {importEur.toFixed(3).replace(".", ",")} € · Imm. {exportEur.toFixed(3).replace(".", ",")} €
-            </span>
-          </div>
-          <div className="em-econ-grid">
-            <div className="em-econ-tile em-econ-hero">
-              <span className="em-econ-k">Risparmio totale oggi</span>
-              <strong className="em-econ-v mono" style={{ color: "#10f5a0" }}>
-                {fmtEur(todaySavingsEur, "+")}
-              </strong>
-              <small className="em-econ-sub">Beneficio FV + Batteria</small>
-            </div>
-            <div className="em-econ-tile">
-              <span className="em-econ-k">Spesa evitata (Autoconsumo)</span>
-              <strong className="em-econ-v mono" style={{ color: "var(--accent-teal)" }}>
-                {fmtEur(avoidedCostEur, "+")}
-              </strong>
-              <small className="em-econ-sub">
-                {selfProducedKwh != null ? `${selfProducedKwh.toFixed(2).replace(".", ",")} kWh coperti` : "—"}
-              </small>
-            </div>
-            <div className="em-econ-tile">
-              <span className="em-econ-k">Ricavo immissione (SSP)</span>
-              <strong className="em-econ-v mono" style={{ color: "#38bdf8" }}>
-                {fmtEur(exportRevenueEur, "+")}
-              </strong>
-              <small className="em-econ-sub">
-                {kpis.gridExportKwh != null ? `${kpis.gridExportKwh.toFixed(2).replace(".", ",")} kWh immessi` : "—"}
-              </small>
-            </div>
-            <div className="em-econ-tile">
-              <span className="em-econ-k">Costo prelievo rete</span>
-              <strong className="em-econ-v mono" style={{ color: "#fb7185" }}>
-                {fmtEur(gridCostEur, "-")}
-              </strong>
-              <small className="em-econ-sub">
-                {kpis.gridImportKwh != null ? `${kpis.gridImportKwh.toFixed(2).replace(".", ",")} kWh prelevati` : "—"}
-              </small>
-            </div>
-          </div>
-        </section>
       )}
     </div>
   );

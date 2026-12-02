@@ -1,4 +1,7 @@
-import { useState, type KeyboardEvent } from "react";
+import { useEffect, useState, type KeyboardEvent } from "react";
+import { createPortal } from "react-dom";
+import { Coins, X } from "lucide-react";
+import { apiFetch } from "../../lib/api";
 import { fmtAbsKw, fmtPct } from "../../lib/format";
 import { buildEnergyFlowModel, type NodeId, type QualityKind } from "../shared/energyFlowModel";
 import type { TelemetryLive } from "../PowerFlow";
@@ -683,6 +686,51 @@ export function EmeraldEnergyMonitor({
     ? "Anomalia inverter"
     : "Flusso attivo in tempo reale";
 
+  const [econOpen, setEconOpen] = useState(false);
+  const [tariffs, setTariffs] = useState<{ import_eur_kwh: number; export_eur_kwh: number }>({
+    import_eur_kwh: 0.28,
+    export_eur_kwh: 0.10,
+  });
+
+  useEffect(() => {
+    let active = true;
+    apiFetch<{ import_eur_kwh?: number; export_eur_kwh?: number }>("/api/v1/settings/tariffs")
+      .then((res) => {
+        if (!active || !res) return;
+        setTariffs({
+          import_eur_kwh: Number(res.import_eur_kwh ?? 0.28),
+          export_eur_kwh: Number(res.export_eur_kwh ?? 0.10),
+        });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!econOpen) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") setEconOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [econOpen]);
+
+  const selfProducedKwh =
+    loadTodayKwh != null && gridImportKwh != null ? Math.max(0, loadTodayKwh - gridImportKwh) : null;
+  const importEur = tariffs.import_eur_kwh;
+  const exportEur = tariffs.export_eur_kwh;
+  const todaySavingsEur =
+    selfProducedKwh != null
+      ? selfProducedKwh * importEur + Math.max(0, gridExportKwh ?? 0) * exportEur
+      : null;
+  const avoidedCostEur = selfProducedKwh != null ? selfProducedKwh * importEur : null;
+  const exportRevenueEur = gridExportKwh != null ? Math.max(0, gridExportKwh) * exportEur : null;
+  const gridCostEur = gridImportKwh != null ? Math.max(0, gridImportKwh) * importEur : null;
+  const fmtEur = (val: number | null, sign = "") =>
+    val == null || !Number.isFinite(val) ? "—" : `${sign}${val.toFixed(2).replace(".", ",")} €`;
+
   return (
     <div className="em-card em-monitor-card">
       <div className="em-monitor-header">
@@ -690,7 +738,21 @@ export function EmeraldEnergyMonitor({
           <h2 className="em-card-title">Energy Monitor</h2>
           <p className="em-card-sub">Flussi radiali istantanei · tocca un nodo per i dettagli elettrici</p>
         </div>
-        <EmeraldStatusPill tone={statusPillTone} label={statusPillLabel} />
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className="em-econ-trigger-btn"
+            onClick={() => setEconOpen(true)}
+            title="Apri Bilancio Economico Oggi"
+          >
+            <Coins size={14} aria-hidden="true" />
+            <span>Economics</span>
+            {todaySavingsEur != null && (
+              <strong className="mono">+{todaySavingsEur.toFixed(2).replace(".", ",")} €</strong>
+            )}
+          </button>
+          <EmeraldStatusPill tone={statusPillTone} label={statusPillLabel} />
+        </div>
       </div>
 
       <p className="sr-only">{flow.accessibleSummary}</p>
@@ -1356,6 +1418,86 @@ export function EmeraldEnergyMonitor({
           </div>
         )}
       </EmeraldDetailDrawer>
+
+      {econOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            className="ems-modal-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="em-econ-modal-title"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setEconOpen(false);
+            }}
+          >
+            <div className="ems-modal-card em-econ-modal">
+              <div className="em-econ-head" style={{ marginBottom: 16 }}>
+                <div>
+                  <h3
+                    id="em-econ-modal-title"
+                    style={{ margin: 0, display: "flex", alignItems: "center", gap: 8, fontSize: 16 }}
+                  >
+                    <Coins size={18} style={{ color: "#10f5a0" }} aria-hidden="true" />
+                    <span>Bilancio Economico Oggi</span>
+                  </h3>
+                  <p className="card-sub" style={{ marginTop: 4 }}>
+                    Tariffe attive: Acquisto{" "}
+                    <strong className="mono">{importEur.toFixed(3).replace(".", ",")} €/kWh</strong> · Immissione{" "}
+                    <strong className="mono">{exportEur.toFixed(3).replace(".", ",")} €/kWh</strong>
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="btn"
+                  aria-label="Chiudi popup Economics"
+                  onClick={() => setEconOpen(false)}
+                  style={{ padding: "6px 8px" }}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <div className="em-econ-grid em-econ-grid-2">
+                <div className="em-econ-tile em-econ-hero">
+                  <span className="em-econ-k">Risparmio totale oggi</span>
+                  <strong className="em-econ-v mono" style={{ color: "#10f5a0" }}>
+                    {fmtEur(todaySavingsEur, "+")}
+                  </strong>
+                  <small className="em-econ-sub">Beneficio FV + Batteria</small>
+                </div>
+                <div className="em-econ-tile">
+                  <span className="em-econ-k">Spesa evitata (Autoconsumo)</span>
+                  <strong className="em-econ-v mono" style={{ color: "var(--accent-teal)" }}>
+                    {fmtEur(avoidedCostEur, "+")}
+                  </strong>
+                  <small className="em-econ-sub">
+                    {selfProducedKwh != null ? `${selfProducedKwh.toFixed(2).replace(".", ",")} kWh coperti` : "—"}
+                  </small>
+                </div>
+                <div className="em-econ-tile">
+                  <span className="em-econ-k">Ricavo immissione (SSP)</span>
+                  <strong className="em-econ-v mono" style={{ color: "#38bdf8" }}>
+                    {fmtEur(exportRevenueEur, "+")}
+                  </strong>
+                  <small className="em-econ-sub">
+                    {gridExportKwh != null ? `${gridExportKwh.toFixed(2).replace(".", ",")} kWh immessi` : "—"}
+                  </small>
+                </div>
+                <div className="em-econ-tile">
+                  <span className="em-econ-k">Costo prelievo rete</span>
+                  <strong className="em-econ-v mono" style={{ color: "#fb7185" }}>
+                    {fmtEur(gridCostEur, "-")}
+                  </strong>
+                  <small className="em-econ-sub">
+                    {gridImportKwh != null ? `${gridImportKwh.toFixed(2).replace(".", ",")} kWh prelevati` : "—"}
+                  </small>
+                </div>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

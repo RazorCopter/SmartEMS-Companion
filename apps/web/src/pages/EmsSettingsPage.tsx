@@ -296,7 +296,10 @@ export function EmsSettingsPage({ user }: Props) {
 
   const policyQuery = useQuery({
     queryKey: ["esp32-ems-policy"],
-    queryFn: () => apiFetch<{ policy: Record<string, any>; manual: Record<string, any> }>("/api/v1/ems/policy"),
+    queryFn: () =>
+      apiFetch<{ policy: Record<string, any>; manual: Record<string, any>; decision?: Record<string, any> }>(
+        "/api/v1/ems/policy"
+      ),
     refetchInterval: 30000,
   });
 
@@ -388,6 +391,11 @@ export function EmsSettingsPage({ user }: Props) {
       if (opt.delegate !== undefined) {
         next.delegate_native_self_use = opt.delegate;
       }
+      // Se il motore predittivo è attivo e l'utente forza manualmente un'altra modalità,
+      // disattiva il predittivo passando in modalità manuale statica.
+      if (prev.predictive === 1 && opt.id !== activePreset) {
+        next.predictive = 0;
+      }
       return next;
     });
   }
@@ -402,13 +410,45 @@ export function EmsSettingsPage({ user }: Props) {
   }
 
   const manual = policyQuery.data?.manual ?? {};
+  const liveDecision = policyQuery.data?.decision ?? {};
   const currentOperatingMode: "LIVE" | "SHADOW" = manual.operating_mode === "LIVE" ? "LIVE" : "SHADOW";
   const desiredMode: string = manual.desired_mode || currentOperatingMode;
   const runtimeState: string = manual.runtime_state || currentOperatingMode;
   const isFailsafeHold = runtimeState === "LIVE_FAILSAFE_HOLD";
   const faultCount15m = typeof manual.fault_count_15m === "number" ? manual.fault_count_15m : null;
   const liveLock: string | null = typeof manual.live_lock === "string" && manual.live_lock ? manual.live_lock : null;
-  const activePreset = form ? presetFromPolicy(form) : "self_use_native";
+
+  const isPredictiveLiveMode = Boolean(
+    form &&
+      initial &&
+      form.predictive === 1 &&
+      form.strategy === initial.strategy &&
+      form.delegate_native_self_use === initial.delegate_native_self_use
+  );
+
+  const activePreset: ModePresetId = (() => {
+    if (!form) return "self_use_native";
+    if (isPredictiveLiveMode && typeof liveDecision.strategy === "string") {
+      switch (liveDecision.strategy) {
+        case "SELF_USE":
+          return manual.live_delegated_native || form.delegate_native_self_use === 1
+            ? "self_use_native"
+            : "self_use_ext";
+        case "CHARGE_FIRST":
+          return "charge_first";
+        case "TARGET_SOC":
+          return "target_soc";
+        case "MAINTENANCE":
+          return "maintenance";
+        case "NATIVE_INVERTER":
+          return "native";
+        case "SAFE_MODE":
+          return "safe";
+      }
+    }
+    return presetFromPolicy(form);
+  })();
+  const willDisablePredictive = Boolean(initial && form && initial.predictive === 1 && form.predictive === 0);
   const showChargeFirstOptions = form ? form.strategy === 1 || form.predictive === 1 : false;
   const winterStartParts = splitMmDd(form?.winter_start ?? 1025);
   const winterEndParts = splitMmDd(form?.winter_end ?? 228);
@@ -655,7 +695,14 @@ export function EmsSettingsPage({ user }: Props) {
                 </h2>
                 <p className="card-sub">Scegli come l'ESP32 e l'inverter gestiscono i flussi energetici</p>
               </div>
-              <span className="badge measured">Revisione NVS #{policyQuery.data?.policy?.revision ?? "-"}</span>
+              <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                {form.predictive === 1 && (
+                  <span className="badge measured" style={{ borderColor: "rgba(16,185,129,0.45)", color: "#34d399" }}>
+                    Gestito dal Motore Predittivo
+                  </span>
+                )}
+                <span className="badge measured">Revisione NVS #{policyQuery.data?.policy?.revision ?? "-"}</span>
+              </div>
             </div>
 
             <div className="ems-mode-grid">
@@ -1332,6 +1379,28 @@ export function EmsSettingsPage({ user }: Props) {
                 </p>
               </div>
             </div>
+
+            {willDisablePredictive && (
+              <div
+                className="ems-subpanel"
+                style={{
+                  marginTop: 0,
+                  marginBottom: 12,
+                  borderColor: "rgba(251, 191, 36, 0.45)",
+                  background: "rgba(251, 191, 36, 0.1)",
+                }}
+              >
+                <div className="ems-subpanel-title" style={{ color: "#fbbf24" }}>
+                  <AlertTriangle size={15} />
+                  <span>Passaggio a modalità manuale statica</span>
+                </div>
+                <p className="card-sub" style={{ marginTop: 4 }}>
+                  Hai forzato manualmente una strategia: confermando verrà <strong>disattivato il Motore Predittivo</strong>{" "}
+                  e l'ESP32 manterrà la modalità scelta in modo statico finché non riattivi il Predittivo nel tab{" "}
+                  <em>Stagionalità &amp; Predittivo</em>.
+                </p>
+              </div>
+            )}
 
             <div className="ems-diff-list">
               {changes.map((c) => (

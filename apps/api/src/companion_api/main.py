@@ -974,13 +974,20 @@ async def get_esp32_ems_policy(
             r_pol.raise_for_status()
             policy = r_pol.json()
             manual: dict[str, Any] = {}
+            decision: dict[str, Any] = {}
             try:
                 r_man = await client.get("/api/v1/manual")
                 if r_man.is_success:
                     manual = r_man.json()
             except Exception:
                 pass
-        return {"policy": policy, "manual": manual}
+            try:
+                r_dec = await client.get("/api/v1/ems/decision")
+                if r_dec.is_success:
+                    decision = r_dec.json()
+            except Exception:
+                pass
+        return {"policy": policy, "manual": manual, "decision": decision}
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Impossibile leggere policy da ESP32: {str(exc)[:160]}") from exc
 

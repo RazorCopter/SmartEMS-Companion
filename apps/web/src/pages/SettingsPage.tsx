@@ -26,6 +26,36 @@ export function SettingsPage({ user }: Props) {
   const [timezone, setTimezone] = useState("Europe/Rome");
   const [unitsPower, setUnitsPower] = useState("kW");
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [importEurKwh, setImportEurKwh] = useState(0.28);
+  const [exportEurKwh, setExportEurKwh] = useState(0.10);
+  const [tariffFeedback, setTariffFeedback] = useState<string | null>(null);
+
+  const tariffsQuery = useQuery({
+    queryKey: ["settings-tariffs"],
+    queryFn: () => apiFetch<{ import_eur_kwh: number; export_eur_kwh: number; currency: string }>("/api/v1/settings/tariffs"),
+  });
+
+  useEffect(() => {
+    if (tariffsQuery.data) {
+      setImportEurKwh(Number(tariffsQuery.data.import_eur_kwh ?? 0.28));
+      setExportEurKwh(Number(tariffsQuery.data.export_eur_kwh ?? 0.10));
+    }
+  }, [tariffsQuery.data]);
+
+  const tariffsMutation = useMutation({
+    mutationFn: () =>
+      apiFetch<{ ok: boolean }>("/api/v1/settings/tariffs", {
+        method: "POST",
+        body: JSON.stringify({ import_eur_kwh: importEurKwh, export_eur_kwh: exportEurKwh, currency: "EUR" }),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["settings-tariffs"] });
+      setTariffFeedback("Tariffe energia salvate.");
+    },
+    onError: (err) => {
+      setTariffFeedback(err instanceof Error ? err.message : "Errore salvataggio tariffe");
+    },
+  });
   const [testResult, setTestResult] = useState<string | null>(null);
   const [auxAutoOffMin, setAuxAutoOffMin] = useState(0);
   const [auxFeedback, setAuxFeedback] = useState<string | null>(null);
@@ -591,23 +621,10 @@ export function SettingsPage({ user }: Props) {
 
           <article className="card">
             <div className="card-header">
-              <h2 className="card-title">Preferenze UI &amp; Soglie Confronto</h2>
+              <h2 className="card-title">Preferenze UI &amp; Calibrazione FV</h2>
               {!isAdmin && <span className="badge unavailable">Solo Admin modificabile</span>}
             </div>
             <form onSubmit={onSubmit} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-              <label style={{ display: "grid", gap: 5, fontSize: 12.5, color: "var(--text-secondary)" }}>
-                Soglia concordanza SEM / ESP (W)
-                <input
-                  type="number"
-                  className="input-field"
-                  min={10}
-                  max={2000}
-                  value={thresholdW}
-                  onChange={(e) => setThresholdW(Number(e.target.value))}
-                  disabled={!isAdmin}
-                />
-              </label>
-
               <label style={{ display: "grid", gap: 5, fontSize: 12.5, color: "var(--text-secondary)" }}>
                 <span>
                   Correzione sensori DC MPPT (%)
@@ -663,6 +680,58 @@ export function SettingsPage({ user }: Props) {
               {feedback && (
                 <p role="status" style={{ fontSize: 12.5, color: "var(--accent-teal)" }}>
                   {feedback}
+                </p>
+              )}
+            </form>
+          </article>
+
+          <article className="card">
+            <div className="card-header">
+              <h2 className="card-title">Tariffe Energia (€/kWh)</h2>
+              {!isAdmin && <span className="badge unavailable">Solo Admin modificabile</span>}
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                setTariffFeedback(null);
+                tariffsMutation.mutate();
+              }}
+              style={{ display: "flex", flexDirection: "column", gap: 12 }}
+            >
+              <label style={{ display: "grid", gap: 5, fontSize: 12.5, color: "var(--text-secondary)" }}>
+                Prezzo acquisto rete (€/kWh)
+                <input
+                  type="number"
+                  className="input-field"
+                  min={0}
+                  max={5}
+                  step={0.005}
+                  value={importEurKwh}
+                  onChange={(e) => setImportEurKwh(Number(e.target.value))}
+                  disabled={!isAdmin}
+                />
+              </label>
+              <label style={{ display: "grid", gap: 5, fontSize: 12.5, color: "var(--text-secondary)" }}>
+                Valore immissione / SSP (€/kWh)
+                <input
+                  type="number"
+                  className="input-field"
+                  min={0}
+                  max={5}
+                  step={0.005}
+                  value={exportEurKwh}
+                  onChange={(e) => setExportEurKwh(Number(e.target.value))}
+                  disabled={!isAdmin}
+                />
+              </label>
+              {isAdmin && (
+                <button type="submit" className="btn primary" disabled={tariffsMutation.isPending}>
+                  {tariffsMutation.isPending ? "Salvataggio..." : "Salva tariffe"}
+                </button>
+              )}
+              {tariffFeedback && (
+                <p role="status" style={{ fontSize: 12.5, color: "var(--accent-teal)" }}>
+                  {tariffFeedback}
                 </p>
               )}
             </form>

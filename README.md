@@ -4,7 +4,7 @@
 
 **Emerald Control — Real-Time Energy Monitor, Analytics & Remote Control Dashboard for SmartEMS-ESP32**
 
-[![Version](https://img.shields.io/badge/version-v1.1.18-00d4aa?style=for-the-badge)](https://github.com/RazorCopter/SmartEMS-Companion)
+[![Version](https://img.shields.io/badge/version-v1.1.24-00d4aa?style=for-the-badge)](https://github.com/RazorCopter/SmartEMS-Companion)
 [![Frontend](https://img.shields.io/badge/React%2018-TypeScript%20%2B%20Vite-38bdf8?style=for-the-badge&logo=react&logoColor=white)](#tech-stack)
 [![Backend](https://img.shields.io/badge/FastAPI-Python%203.11-10b981?style=for-the-badge&logo=fastapi&logoColor=white)](#tech-stack)
 [![Firmware](https://img.shields.io/badge/ESP32-SmartEMS--ESP32%20v5.2.7-f59e0b?style=for-the-badge)](https://github.com/RazorCopter/SmartEMS-ESP32)
@@ -32,14 +32,15 @@
 
 ## ✨ Key Features
 
-- **⚡ Interactive Radial Energy Monitor:** Animated source-colored power flows, multi-layer orb aura on active receiving nodes, 35 W deadband clamping, and Orbitron numeric typography.
-- **🏠 Isometric Node Showcases:** Click any node (**PV**, **Grid**, **Battery**, **Home**) to open the portalized detail drawer with live West/East MPPT strings, dual battery module telemetry, grid exchange metrics, and **16 individual Home Assistant appliance loads** via MQTT.
-- **🎛️ Full Remote EMS Control (`Impostazioni EMS`):**
-  - Switch between **`LIVE`** and **`SHADOW`** (`POST /api/v1/ems/mode` → ESP32 `/api/v1/manual`) with real-time visibility of `desired_mode`, `runtime_state` (`LIVE_ACTIVE` / `LIVE_FAILSAFE_HOLD` / `SHADOW`), and `fault_count_15m`.
-  - Tune SOC floors, seasonal thresholds, Charge First modes, Fog Protection parameters, and AUX1 relay directly from the UI.
-- **📊 Historical Analytics & PDF Reports:** Multi-day energy balance, self-sufficiency KPIs, strategy timeline bands, battery cycle/throughput tracking, and downloadable PDF reports.
-- **📡 Collector MQTT Energy Publisher & HA Auto-Discovery:** Publishes aggregated daily/live energy KPIs to MQTT with automatic Home Assistant Discovery and hot-reloadable broker settings from the UI.
-- **🔔 Smart Telegram Alerts:** Grace-buffered offline alerts, reboot detection, and distinct warning vs. error notifications for transient `LIVE_FAILSAFE_HOLD` vs. latched faults.
+- **⚡ Interactive Radial Energy Monitor:** Animated source-colored power flows, multi-layer orb aura on active receiving nodes, 35 W deadband clamping, live mode badge (`LIVE · Self-Use Nativo` / `LIVE · Controllo ExtEMS` / `Failsafe Hold` / `SHADOW`), and Orbitron numeric typography.
+- **🏠 Isometric Node Showcases & Configurable Home Loads:** Click any node (**PV**, **Grid**, **Battery**, **Home**) to open the portalized detail drawer with live West/East MPPT strings, dual battery module telemetry, grid exchange metrics, and **configurable Home Assistant appliance loads** (custom names, MQTT keys, icons, Watt color thresholds, plus live daily `kWh` integration).
+- **🎛️ 4-Tab Remote EMS Control (`Impostazioni EMS`):**
+  - **Controllo & Strategia:** Switch `LIVE` / `SHADOW` (`POST /api/v1/ems/mode`) with `desired_mode`, `runtime_state`, and `fault_count_15m` visibility, plus strategy presets.
+  - **Batteria & Limiti:** Max charge current (`A`/`W`) and seasonal SOC floors.
+  - **Stagionalità & Predittivo:** Solar deadline, `low_sun_kwh`, BMS hold, and seasonal transition dates.
+  - **Nebbia & Avanzate:** Full **Fog Protection** thresholds (`spread_c`, radiation, max hour, unlock ratio) and `surplus_damping` / `deadband` / `ramp` tuning.
+- **💶 Economic KPIs & Battery ETA:** Configurable `€/kWh` import/export tariffs in Settings with live daily savings (`Risparmio oggi: +€`) and dynamic battery runtime / time-to-100% estimates.
+- **📱 Installable PWA + Collector MQTT & Telegram:** Standalone dark-emerald PWA manifest for Android/iOS, collector MQTT energy publisher with HA Auto-Discovery, and smart Telegram alerts.
 
 ---
 

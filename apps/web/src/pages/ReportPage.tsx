@@ -3,7 +3,6 @@ import { useQuery } from "@tanstack/react-query";
 import { Download } from "lucide-react";
 import { apiFetch, rangeQuery } from "../lib/api";
 import { fmtKwh, fmtPct, fmtTime, strategyLabel, type TimeRange } from "../lib/format";
-import { ShadowBanner } from "../components/ShadowBanner";
 import { PageHeader } from "../components/shared/PageHeader";
 
 export function ReportPage() {
@@ -77,7 +76,6 @@ export function ReportPage() {
         </section>
       )}
 
-      <ShadowBanner compact />
 
       {isLoading || !data ? (
         <div className="card">Generazione report in corso...</div>

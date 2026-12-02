@@ -6,7 +6,6 @@ import { Download, ImageDown } from "lucide-react";
 import { apiFetch, rangeQuery } from "../lib/api";
 import { fmtNum, fmtWatts, strategyLabel, type TimeRange } from "../lib/format";
 import { EChart } from "../components/EChart";
-import { ShadowBanner } from "../components/ShadowBanner";
 import { PageHeader } from "../components/shared/PageHeader";
 import { useTheme } from "../theme/useTheme";
 
@@ -171,7 +170,6 @@ export function HistoryPage() {
         </section>
       )}
 
-      <ShadowBanner compact />
 
       <section className="card">
         <div className="card-header">

@@ -1,7 +1,6 @@
 import { FormEvent, useState } from "react";
 import { Lock } from "lucide-react";
 import { apiFetch, type AuthUser } from "../lib/api";
-import { ShadowBanner } from "./ShadowBanner";
 
 interface Props {
   onSuccess: (user: AuthUser) => void;
@@ -53,7 +52,6 @@ export function LoginScreen({ onSuccess }: Props) {
           </div>
         </div>
 
-        <ShadowBanner compact />
 
         <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 12, marginTop: 16 }}>
           <label style={{ display: "grid", gap: 6, fontSize: 13, color: "var(--text-secondary)" }}>

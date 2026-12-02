@@ -947,6 +947,18 @@ class EmsPolicyUpdateRequest(BaseModel):
     full_hold_s: int | None = Field(default=None, ge=1, le=86400)
     winter_start: int | None = Field(default=None, ge=101, le=1231)
     winter_end: int | None = Field(default=None, ge=101, le=1231)
+    surplus_damping: int | None = Field(default=None, ge=0, le=1)
+    fog_protection: int | None = Field(default=None, ge=0, le=1)
+    fog_use_ha: int | None = Field(default=None, ge=0, le=1)
+    fog_on_spread_x10: int | None = Field(default=None, ge=0, le=100)
+    fog_on_rad_w: int | None = Field(default=None, ge=0, le=1000)
+    fog_on_max_hour: int | None = Field(default=None, ge=0, le=24)
+    fog_off_rad_w: int | None = Field(default=None, ge=50, le=1200)
+    fog_off_spread_x10: int | None = Field(default=None, ge=0, le=150)
+    fog_off_combo_rad_w: int | None = Field(default=None, ge=0, le=1000)
+    fog_off_ratio_pct: int | None = Field(default=None, ge=10, le=150)
+    deadband: int | None = Field(default=None, ge=0, le=1000)
+    ramp: int | None = Field(default=None, ge=1, le=20000)
 
 
 @app.get("/api/v1/ems/policy")
@@ -982,6 +994,18 @@ async def update_esp32_ems_policy(
     updates = body.model_dump(exclude_none=True)
     if not updates:
         raise HTTPException(status_code=400, detail="Nessun parametro EMS da aggiornare")
+    if (
+        body.fog_off_rad_w is not None
+        and body.fog_on_rad_w is not None
+        and body.fog_off_rad_w < body.fog_on_rad_w
+    ):
+        raise HTTPException(status_code=400, detail="fog_off_rad_w deve essere >= fog_on_rad_w")
+    if (
+        body.fog_off_spread_x10 is not None
+        and body.fog_on_spread_x10 is not None
+        and body.fog_off_spread_x10 < body.fog_on_spread_x10
+    ):
+        raise HTTPException(status_code=400, detail="fog_off_spread_x10 deve essere >= fog_on_spread_x10")
     cfg: ApiSettings = request.app.state.settings
     auth = httpx.BasicAuth(cfg.esp32_username, cfg.esp32_password) if cfg.esp32_password else None
     form_body = "&".join(f"{k}={int(v)}" for k, v in updates.items())
@@ -1177,6 +1201,47 @@ async def update_home_loads_settings(
         row.value_json = value_json
     await session.commit()
     return {"ok": True, "items": cleaned}
+
+
+class EnergyTariffsRequest(BaseModel):
+    import_eur_kwh: float = Field(default=0.28, ge=0.0, le=5.0)
+    export_eur_kwh: float = Field(default=0.10, ge=0.0, le=5.0)
+    currency: str = Field(default="EUR", min_length=1, max_length=8)
+
+
+@app.get("/api/v1/settings/tariffs")
+async def get_energy_tariffs(
+    _user: SessionInfo = Depends(require_viewer),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    row = await session.get(CompanionSetting, "energy_tariffs")
+    v = row.value_json if (row and isinstance(row.value_json, dict)) else {}
+    return {
+        "import_eur_kwh": float(v.get("import_eur_kwh", 0.28)),
+        "export_eur_kwh": float(v.get("export_eur_kwh", 0.10)),
+        "currency": str(v.get("currency", "EUR") or "EUR"),
+    }
+
+
+@app.post("/api/v1/settings/tariffs")
+async def update_energy_tariffs(
+    body: EnergyTariffsRequest,
+    _admin: SessionInfo = Depends(require_admin_csrf),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    value_json = {
+        "import_eur_kwh": round(float(body.import_eur_kwh), 4),
+        "export_eur_kwh": round(float(body.export_eur_kwh), 4),
+        "currency": body.currency.strip().upper() or "EUR",
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    row = await session.get(CompanionSetting, "energy_tariffs")
+    if row is None:
+        session.add(CompanionSetting(key="energy_tariffs", value_json=value_json))
+    else:
+        row.value_json = value_json
+    await session.commit()
+    return {"ok": True, **value_json}
 
 
 class EmsOperatingModeRequest(BaseModel):

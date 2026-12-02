@@ -25,7 +25,7 @@ import { fmtNum, fmtPct } from "../../lib/format";
 export interface HomeLoadsPayload {
   status?: string;
   recorded_at?: string | null;
-  detail?: Record<string, number> | null;
+  detail?: Record<string, any> | null;
 }
 
 export interface HomeApplianceConfig {
@@ -778,6 +778,8 @@ function HomeAppliancesGrid({ homeLoads }: { homeLoads?: HomeLoadsPayload | null
           const Icon = HOME_APPLIANCE_ICONS[item.icon]?.icon ?? Plug;
           const rawVal = homeLoads?.detail?.[item.key];
           const val = typeof rawVal === "number" && Number.isFinite(rawVal) ? rawVal : null;
+          const rawKwh = homeLoads?.detail?.daily_kwh?.[item.key];
+          const dayKwh = typeof rawKwh === "number" && Number.isFinite(rawKwh) && rawKwh >= 0.005 ? rawKwh : null;
           const thresholds: [number, number, number] =
             Array.isArray(item.thresholds) && item.thresholds.length === 3
               ? [Number(item.thresholds[0]), Number(item.thresholds[1]), Number(item.thresholds[2])]
@@ -797,6 +799,11 @@ function HomeAppliancesGrid({ homeLoads }: { homeLoads?: HomeLoadsPayload | null
                 <span className="em-appliance-name">{item.label}</span>
                 <span className="em-appliance-val em-num-tech" style={{ color: val != null ? color : "var(--text-muted)" }}>
                   {val != null ? `${Math.round(val)} W` : "—"}
+                  {dayKwh != null && (
+                    <span style={{ fontSize: 10, opacity: 0.7, marginLeft: 5, fontWeight: 500 }}>
+                      · {dayKwh.toFixed(2).replace(".", ",")} kWh
+                    </span>
+                  )}
                 </span>
               </div>
             </div>

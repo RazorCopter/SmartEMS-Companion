@@ -8,10 +8,10 @@ vi.mock("../components/EChart", () => ({
 }));
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
-import { ShadowBanner } from "../components/ShadowBanner";
 import { PowerFlow } from "../components/PowerFlow";
 import { ThemeProvider } from "../theme/ThemeProvider";
 import { EmeraldAppShell } from "../components/emerald/EmeraldAppShell";
+import { EmeraldDecisionCard } from "../components/emerald/EmeraldDecisionCard";
 import { EmeraldDashboardLayout } from "../components/emerald/EmeraldDashboardLayout";
 import { espControlStatus } from "../components/emerald/espModeLabel";
 import { fmtKwh, fmtWatts, humanDecisionDetail } from "../lib/format";
@@ -140,11 +140,20 @@ describe("formatting preserves null without substituting zero", () => {
   });
 });
 
-describe("ShadowBanner", () => {
-  it("always states SHADOW and zero inverter commands", () => {
-    render(<ShadowBanner />);
-    expect(screen.getByText(/SHADOW – Decisioni simulate/i)).toBeInTheDocument();
-    expect(screen.getByText(/Nessun comando applicato all'inverter/i)).toBeInTheDocument();
+describe("EmeraldDecisionCard mode badge", () => {
+  it("shows LIVE · Self-Use Nativo when operating LIVE with native delegation", () => {
+    const vm = buildDashboardViewModels(SAMPLE_LIVE, [], getChartPalette("emerald", "dark"), "6h");
+    render(
+      <MemoryRouter>
+        <EmeraldDecisionCard
+          decision={vm.decision}
+          operatingMode="LIVE"
+          runtimeState="LIVE_ACTIVE"
+          delegatedNative={true}
+        />
+      </MemoryRouter>
+    );
+    expect(screen.getByText(/LIVE · Self-Use Nativo/i)).toBeInTheDocument();
   });
 });
 

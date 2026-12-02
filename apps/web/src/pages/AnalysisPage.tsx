@@ -2,7 +2,6 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "../lib/api";
 import { fmtKwh, fmtNum, fmtPct, strategyLabel, type TimeRange } from "../lib/format";
-import { ShadowBanner } from "../components/ShadowBanner";
 import { PageHeader } from "../components/shared/PageHeader";
 
 export function AnalysisPage() {
@@ -34,7 +33,6 @@ export function AnalysisPage() {
         }
       />
 
-      <ShadowBanner compact />
 
       {isLoading ? (
         <div className="card">Calcolo KPI in corso...</div>

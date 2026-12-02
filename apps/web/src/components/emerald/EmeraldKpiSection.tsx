@@ -1,4 +1,6 @@
+import { useEffect, useState } from "react";
 import { BatteryCharging, Home, PlugZap, Sun } from "lucide-react";
+import { apiFetch } from "../../lib/api";
 import { fmtKwh, fmtNum, fmtPct } from "../../lib/format";
 import {
   formatDeltaYesterdayPct,
@@ -111,7 +113,39 @@ function kwhYesterdayCopy(today: number | null, yesterday: number | null, availa
   return `${sign}${pct.toFixed(0)}% rispetto a ieri`;
 }
 
+function formatDurationHm(hours: number): string {
+  if (!Number.isFinite(hours) || hours <= 0 || hours >= 48) return "";
+  const totalMin = Math.max(1, Math.round(hours * 60));
+  const h = Math.floor(totalMin / 60);
+  const m = totalMin % 60;
+  return h > 0 ? `${h}h ${m}m` : `${m}m`;
+}
+
 export function EmeraldKpiSection({ kpis, battPowerW, formulas, section = "all" }: Props) {
+  const [tariffs, setTariffs] = useState<{ import_eur_kwh: number; export_eur_kwh: number }>({
+    import_eur_kwh: 0.28,
+    export_eur_kwh: 0.10,
+  });
+
+  useEffect(() => {
+    let active = true;
+    apiFetch<{ import_eur_kwh?: number; export_eur_kwh?: number }>("/api/v1/settings/tariffs")
+      .then((res) => {
+        if (!active || !res) return;
+        setTariffs({
+          import_eur_kwh: Number(res.import_eur_kwh ?? 0.28),
+          export_eur_kwh: Number(res.export_eur_kwh ?? 0.10),
+        });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const importEur = tariffs.import_eur_kwh;
+  const exportEur = tariffs.export_eur_kwh;
+
   const scClamped = kpis.selfConsumptionPct != null && !kpis.pvNotCalculable ? Math.max(0, Math.min(100, kpis.selfConsumptionPct)) : 0;
   const ssClamped = kpis.selfSufficiencyPct != null && !kpis.loadNotCalculable ? Math.max(0, Math.min(100, kpis.selfSufficiencyPct)) : 0;
   const battState =
@@ -127,6 +161,27 @@ export function EmeraldKpiSection({ kpis, battPowerW, formulas, section = "all" 
     kpis.loadKwh != null && kpis.gridImportKwh != null
       ? Math.max(0, kpis.loadKwh - kpis.gridImportKwh)
       : null;
+
+  const todaySavingsEur =
+    selfProducedKwh != null
+      ? selfProducedKwh * importEur + Math.max(0, kpis.gridExportKwh ?? 0) * exportEur
+      : null;
+
+  const capacityWh = 10240;
+  const battEtaText = (() => {
+    if (kpis.socPct == null || battPowerW == null) return "";
+    if (battPowerW < -50 && kpis.socPct > 20) {
+      const usableWh = ((kpis.socPct - 20) / 100) * capacityWh;
+      const dur = formatDurationHm(usableWh / Math.abs(battPowerW));
+      return dur ? `Autonomia ~${dur} (al 20%)` : "";
+    }
+    if (battPowerW > 50 && kpis.socPct < 100) {
+      const missingWh = ((100 - kpis.socPct) / 100) * capacityWh;
+      const dur = formatDurationHm(missingWh / battPowerW);
+      return dur ? `100% stimato in ~${dur}` : "";
+    }
+    return "";
+  })();
 
   const showHero = section === "all" || section === "hero";
   const showDaily = section === "all" || section === "daily";
@@ -205,6 +260,11 @@ export function EmeraldKpiSection({ kpis, battPowerW, formulas, section = "all" 
             {selfProducedKwh != null && kpis.loadKwh != null
               ? `${selfProducedKwh.toFixed(2)} kWh coperti da sole/batteria su ${kpis.loadKwh.toFixed(2)} kWh`
               : "Contributo autonomo non disponibile"}
+            {todaySavingsEur != null && (
+              <span className="mono" style={{ display: "block", marginTop: 4, color: "#34d399", fontWeight: 600 }}>
+                Risparmio oggi: +{todaySavingsEur.toFixed(2).replace(".", ",")} €
+              </span>
+            )}
           </p>
         </article>
 
@@ -238,6 +298,7 @@ export function EmeraldKpiSection({ kpis, battPowerW, formulas, section = "all" 
             <span>
               Throughput {fmtKwh(kpis.batteryThroughputKwh)} · {kpis.batteryCycles ?? "—"} cicli ·{" "}
               {fmtNum(kpis.batteryVoltageV, "V", 1)}
+              {battEtaText ? ` · ${battEtaText}` : ""}
             </span>
           </div>
         </article>

@@ -6,7 +6,6 @@ import { X } from "lucide-react";
 import { apiFetch } from "../lib/api";
 import { fmtTime, fmtWatts, reasonLabel, strategyLabel, type TimeRange } from "../lib/format";
 import { EChart } from "../components/EChart";
-import { ShadowBanner } from "../components/ShadowBanner";
 import { PageHeader } from "../components/shared/PageHeader";
 import { useTheme } from "../theme/useTheme";
 
@@ -217,7 +216,6 @@ export function DecisionsPage() {
         }
       />
 
-      <ShadowBanner compact />
 
       <section className="card">
         <div className="card-header">

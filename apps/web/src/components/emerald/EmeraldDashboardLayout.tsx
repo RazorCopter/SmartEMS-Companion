@@ -140,7 +140,14 @@ export function EmeraldDashboardLayout({ vm, chartRange, onChangeChartRange, ems
           battDischargeKwh={vm.kpis.batteryDischargeKwh}
           homeLoads={(vm.raw.system as { home_loads?: { status?: string; recorded_at?: string | null; detail?: Record<string, number> | null } | null } | undefined)?.home_loads ?? null}
         />
-        <EmeraldDecisionCard decision={vm.decision} batteryW={tel?.stale ? null : tel?.battery_w} gridW={tel?.stale ? null : tel?.grid_w} />
+        <EmeraldDecisionCard
+          decision={vm.decision}
+          batteryW={tel?.stale ? null : tel?.battery_w}
+          gridW={tel?.stale ? null : tel?.grid_w}
+          operatingMode={typeof auxDetail?.operating_mode === "string" ? auxDetail.operating_mode : null}
+          runtimeState={typeof auxDetail?.runtime_state === "string" ? auxDetail.runtime_state : null}
+          delegatedNative={auxDetail?.live_delegated_native === true}
+        />
       </section>
 
       {/* ROW 4: 75% WIDE LIVE CHART + 3 HERO KPIs | 25% AUTONOMOUS STATO IMPIANTO PANEL */}

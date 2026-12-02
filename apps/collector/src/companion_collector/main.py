@@ -139,7 +139,12 @@ async def mqtt_loop(
                     else None
                 )
 
+                home_loads_day = datetime.now(tz=timezone.utc).astimezone().date().isoformat()
+                home_loads_last_ts: float | None = None
+                home_loads_kwh: dict[str, float] = {}
+
                 async def _consume_messages() -> None:
+                    nonlocal home_loads_day, home_loads_last_ts, home_loads_kwh
                     async for message in client.messages:
                         topic_str = str(message.topic)
                         raw_bytes = bytes(message.payload)
@@ -147,12 +152,26 @@ async def mqtt_loop(
                             try:
                                 parsed = json.loads(raw_bytes.decode("utf-8", errors="ignore"))
                                 if isinstance(parsed, dict):
-                                    clean = {
+                                    clean: dict[str, Any] = {
                                         str(k): round(float(v), 1)
                                         for k, v in parsed.items()
                                         if isinstance(v, (int, float))
                                         or (isinstance(v, str) and v.strip().replace(".", "", 1).replace("-", "", 1).isdigit())
                                     }
+                                    now_dt = datetime.now(tz=timezone.utc).astimezone()
+                                    today_str = now_dt.date().isoformat()
+                                    if today_str != home_loads_day:
+                                        home_loads_day = today_str
+                                        home_loads_kwh = {}
+                                        home_loads_last_ts = None
+                                    now_ts = now_dt.timestamp()
+                                    if home_loads_last_ts is not None:
+                                        dt_s = max(0.0, min(300.0, now_ts - home_loads_last_ts))
+                                        for k, w in clean.items():
+                                            if isinstance(w, (int, float)) and w > 0:
+                                                home_loads_kwh[k] = home_loads_kwh.get(k, 0.0) + (float(w) * dt_s / 3_600_000.0)
+                                    home_loads_last_ts = now_ts
+                                    clean["daily_kwh"] = {k: round(v, 3) for k, v in home_loads_kwh.items()}
                                     await engine.update_component_health("home_loads", "online", clean)
                             except Exception as exc:
                                 logger.debug("Ignoring malformed home_loads payload: %s", exc)

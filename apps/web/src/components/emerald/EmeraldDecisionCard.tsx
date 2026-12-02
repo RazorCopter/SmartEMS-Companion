@@ -10,9 +10,19 @@ interface Props {
   decision: DecisionViewModel;
   batteryW?: number | null;
   gridW?: number | null;
+  operatingMode?: string | null;
+  runtimeState?: string | null;
+  delegatedNative?: boolean;
 }
 
-export function EmeraldDecisionCard({ decision, batteryW, gridW }: Props) {
+export function EmeraldDecisionCard({
+  decision,
+  batteryW,
+  gridW,
+  operatingMode,
+  runtimeState,
+  delegatedNative,
+}: Props) {
   const limitsText =
     decision.safetyMinW != null && decision.safetyMaxW != null
       ? `${Math.round(decision.safetyMinW)} / ${Math.round(decision.safetyMaxW)} W`
@@ -45,7 +55,15 @@ export function EmeraldDecisionCard({ decision, batteryW, gridW }: Props) {
             <p className="em-card-sub">Valutazione locale &amp; input Home Assistant</p>
           </div>
         </div>
-        <EmeraldStatusPill tone="shadow" label="Simulazione EMS" />
+        {runtimeState === "LIVE_FAILSAFE_HOLD" ? (
+          <EmeraldStatusPill tone="warn" label="Failsafe Hold · Auto-Recovery" />
+        ) : operatingMode === "LIVE" && delegatedNative ? (
+          <EmeraldStatusPill tone="ok" label="LIVE · Self-Use Nativo" />
+        ) : operatingMode === "LIVE" ? (
+          <EmeraldStatusPill tone="ok" label="LIVE · Controllo ExtEMS" />
+        ) : (
+          <EmeraldStatusPill tone="shadow" label="Simulazione SHADOW" />
+        )}
       </div>
 
       {/* Primary Hero Block: Strategia attiva + Setpoint simulato */}

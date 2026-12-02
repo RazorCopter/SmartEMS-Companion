@@ -5,6 +5,7 @@ import {
   BatteryCharging,
   CalendarRange,
   Check,
+  CloudFog,
   Cpu,
   RotateCcw,
   Send,
@@ -40,6 +41,17 @@ interface EmsPolicyForm {
   full_hold_s: number;
   winter_start: number;
   winter_end: number;
+  surplus_damping: number;
+  fog_protection: number;
+  fog_use_ha: number;
+  fog_on_spread_x10: number;
+  fog_on_rad_w: number;
+  fog_on_max_hour: number;
+  fog_off_rad_w: number;
+  fog_off_spread_x10: number;
+  fog_off_ratio_pct: number;
+  deadband: number;
+  ramp: number;
 }
 
 type ModePresetId =
@@ -179,6 +191,17 @@ const FIELD_LABELS: Record<keyof EmsPolicyForm, string> = {
   full_hold_s: "Mantenimento 100% (BMS)",
   winter_start: "Inizio Autunno/Inverno",
   winter_end: "Fine Autunno/Inverno",
+  surplus_damping: "Smorzamento Charge First Surplus",
+  fog_protection: "Protezione Nebbia",
+  fog_use_ha: "Input Meteo Home Assistant",
+  fog_on_spread_x10: "Soglia attivazione spread (°C)",
+  fog_on_rad_w: "Soglia attivazione radiazione (W/m²)",
+  fog_on_max_hour: "Ora massima attivazione nebbia",
+  fog_off_rad_w: "Soglia sblocco radiazione (W/m²)",
+  fog_off_spread_x10: "Soglia sblocco spread (°C)",
+  fog_off_ratio_pct: "Soglia sblocco ratio FV (%)",
+  deadband: "Deadband regolazione (W)",
+  ramp: "Rampa potenza (W/s)",
 };
 
 const STRATEGY_NAMES = ["Self Use", "Charge First", "Native Inverter", "Safe Mode", "Target SOC", "Maintenance"];
@@ -191,7 +214,24 @@ function formatDiffVal(key: keyof EmsPolicyForm, val: number): string {
     case "predictive":
     case "auto_season":
     case "grid_charge":
+    case "surplus_damping":
+    case "fog_protection":
+    case "fog_use_ha":
       return val === 1 ? "Attivo" : "Disattivo";
+    case "fog_on_spread_x10":
+    case "fog_off_spread_x10":
+      return `${(val / 10).toFixed(1)} °C`;
+    case "fog_on_rad_w":
+    case "fog_off_rad_w":
+      return `${val} W/m²`;
+    case "fog_on_max_hour":
+      return `${val}:00`;
+    case "fog_off_ratio_pct":
+      return `${val}%`;
+    case "deadband":
+      return `${val} W`;
+    case "ramp":
+      return `${val} W/s`;
     case "surplus_only":
       return val === 1 ? "Solo surplus FV" : "Tutto il FV in batteria";
     case "charge_a":
@@ -236,6 +276,17 @@ function extractForm(pol: Record<string, any>): EmsPolicyForm {
     full_hold_s: Number(pol.full_hold_s ?? 300),
     winter_start: Number(pol.winter_start ?? 1025),
     winter_end: Number(pol.winter_end ?? 228),
+    surplus_damping: Number(pol.surplus_damping ?? 1),
+    fog_protection: Number(pol.fog_protection ?? 1),
+    fog_use_ha: Number(pol.fog_use_ha ?? 1),
+    fog_on_spread_x10: Number(pol.fog_on_spread_x10 ?? 15),
+    fog_on_rad_w: Number(pol.fog_on_rad_w ?? 100),
+    fog_on_max_hour: Number(pol.fog_on_max_hour ?? 12),
+    fog_off_rad_w: Number(pol.fog_off_rad_w ?? 250),
+    fog_off_spread_x10: Number(pol.fog_off_spread_x10 ?? 25),
+    fog_off_ratio_pct: Number(pol.fog_off_ratio_pct ?? 75),
+    deadband: Number(pol.deadband ?? 20),
+    ramp: Number(pol.ramp ?? 250),
   };
 }
 
@@ -251,7 +302,7 @@ export function EmsSettingsPage({ user }: Props) {
 
   const [initial, setInitial] = useState<EmsPolicyForm | null>(null);
   const [form, setForm] = useState<EmsPolicyForm | null>(null);
-  const [activeTab, setActiveTab] = useState<"control" | "battery" | "predictive">("control");
+  const [activeTab, setActiveTab] = useState<"control" | "battery" | "predictive" | "advanced">("control");
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [pendingOperatingMode, setPendingOperatingMode] = useState<"LIVE" | "SHADOW" | null>(null);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
@@ -441,6 +492,25 @@ export function EmsSettingsPage({ user }: Props) {
                   sub: form.predictive === 1 ? "Predittivo ON" : "Predittivo OFF",
                   icon: CalendarRange,
                   keys: ["predictive", "auto_season", "deadline_minute", "anticipation_min", "low_sun_kwh", "full_hold_s", "winter_start", "winter_end"],
+                },
+                {
+                  id: "advanced" as const,
+                  label: "Nebbia & Avanzate",
+                  sub: form.fog_protection === 1 ? "Fog Protection ON" : "Fog Protection OFF",
+                  icon: CloudFog,
+                  keys: [
+                    "fog_protection",
+                    "fog_use_ha",
+                    "fog_on_spread_x10",
+                    "fog_on_rad_w",
+                    "fog_on_max_hour",
+                    "fog_off_rad_w",
+                    "fog_off_spread_x10",
+                    "fog_off_ratio_pct",
+                    "surplus_damping",
+                    "deadband",
+                    "ramp",
+                  ],
                 },
               ]
             ).map((tab) => {
@@ -1003,6 +1073,208 @@ export function EmsSettingsPage({ user }: Props) {
                 </div>
               </div>
             </div>
+          </section>
+          )}
+
+          {/* 5. NEBBIA & AVANZATE */}
+          {activeTab === "advanced" && (
+          <section className="grid-2">
+            <article className="card">
+              <div className="card-header">
+                <div>
+                  <h2 className="card-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <CloudFog size={17} />
+                    <span>5. Protezione Nebbia (Fog Protection)</span>
+                  </h2>
+                  <p className="card-sub">
+                    Alza temporaneamente la riserva SOC in mattine nebbiose usando spread termico e radiazione HA
+                  </p>
+                </div>
+                <label className="ems-toggle-pill">
+                  <input
+                    type="checkbox"
+                    disabled={!isAdmin}
+                    checked={form.fog_protection === 1}
+                    onChange={(e) => updateField("fog_protection", e.target.checked ? 1 : 0)}
+                  />
+                  <span>{form.fog_protection === 1 ? "Attiva" : "Disattiva"}</span>
+                </label>
+              </div>
+
+              <div style={{ display: "flex", flexDirection: "column", gap: 14, opacity: form.fog_protection === 1 ? 1 : 0.55 }}>
+                <label className="ems-toggle-pill" style={{ alignSelf: "flex-start" }}>
+                  <input
+                    type="checkbox"
+                    disabled={!isAdmin || form.fog_protection === 0}
+                    checked={form.fog_use_ha === 1}
+                    onChange={(e) => updateField("fog_use_ha", e.target.checked ? 1 : 0)}
+                  />
+                  <span>Usa sensori meteo Home Assistant</span>
+                </label>
+
+                <div className="ems-slider-row">
+                  <div className="ems-slider-head">
+                    <span>Attivazione — Spread temperatura-rugiada max</span>
+                    <strong className="mono">{(form.fog_on_spread_x10 / 10).toFixed(1)} °C</strong>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={50}
+                    step={1}
+                    disabled={!isAdmin || form.fog_protection === 0}
+                    value={form.fog_on_spread_x10}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      updateField("fog_on_spread_x10", val);
+                      if (form.fog_off_spread_x10 < val) updateField("fog_off_spread_x10", val);
+                    }}
+                  />
+                </div>
+
+                <div className="ems-slider-row">
+                  <div className="ems-slider-head">
+                    <span>Attivazione — Radiazione solare max</span>
+                    <strong className="mono">{form.fog_on_rad_w} W/m²</strong>
+                  </div>
+                  <input
+                    type="range"
+                    min={20}
+                    max={400}
+                    step={10}
+                    disabled={!isAdmin || form.fog_protection === 0}
+                    value={form.fog_on_rad_w}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      updateField("fog_on_rad_w", val);
+                      if (form.fog_off_rad_w < val) updateField("fog_off_rad_w", val);
+                    }}
+                  />
+                </div>
+
+                <div className="ems-slider-row">
+                  <div className="ems-slider-head">
+                    <span>Ora massima attivazione mattutina</span>
+                    <strong className="mono">{form.fog_on_max_hour}:00</strong>
+                  </div>
+                  <input
+                    type="range"
+                    min={6}
+                    max={18}
+                    step={1}
+                    disabled={!isAdmin || form.fog_protection === 0}
+                    value={form.fog_on_max_hour}
+                    onChange={(e) => updateField("fog_on_max_hour", Number(e.target.value))}
+                  />
+                </div>
+
+                <div className="ems-slider-row">
+                  <div className="ems-slider-head">
+                    <span>Sblocco — Radiazione solare</span>
+                    <strong className="mono">{form.fog_off_rad_w} W/m²</strong>
+                  </div>
+                  <input
+                    type="range"
+                    min={Math.max(50, form.fog_on_rad_w)}
+                    max={600}
+                    step={10}
+                    disabled={!isAdmin || form.fog_protection === 0}
+                    value={form.fog_off_rad_w}
+                    onChange={(e) => updateField("fog_off_rad_w", Number(e.target.value))}
+                  />
+                </div>
+
+                <div className="ems-slider-row">
+                  <div className="ems-slider-head">
+                    <span>Sblocco — Spread temperatura-rugiada</span>
+                    <strong className="mono">{(form.fog_off_spread_x10 / 10).toFixed(1)} °C</strong>
+                  </div>
+                  <input
+                    type="range"
+                    min={form.fog_on_spread_x10}
+                    max={80}
+                    step={1}
+                    disabled={!isAdmin || form.fog_protection === 0}
+                    value={form.fog_off_spread_x10}
+                    onChange={(e) => updateField("fog_off_spread_x10", Number(e.target.value))}
+                  />
+                </div>
+
+                <div className="ems-slider-row">
+                  <div className="ems-slider-head">
+                    <span>Sblocco — Ratio FV minimo</span>
+                    <strong className="mono">{form.fog_off_ratio_pct}%</strong>
+                  </div>
+                  <input
+                    type="range"
+                    min={20}
+                    max={120}
+                    step={5}
+                    disabled={!isAdmin || form.fog_protection === 0}
+                    value={form.fog_off_ratio_pct}
+                    onChange={(e) => updateField("fog_off_ratio_pct", Number(e.target.value))}
+                  />
+                </div>
+              </div>
+            </article>
+
+            <article className="card">
+              <div className="card-header">
+                <div>
+                  <h2 className="card-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <Sliders size={17} />
+                    <span>6. Dinamica &amp; Anti-Oscillazione</span>
+                  </h2>
+                  <p className="card-sub">
+                    Controllo stabilità anello chiuso ExtEMS e smorzamento surplus FV
+                  </p>
+                </div>
+              </div>
+
+              <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+                <label className="ems-toggle-pill" style={{ alignSelf: "flex-start" }}>
+                  <input
+                    type="checkbox"
+                    disabled={!isAdmin}
+                    checked={form.surplus_damping === 1}
+                    onChange={(e) => updateField("surplus_damping", e.target.checked ? 1 : 0)}
+                  />
+                  <span>Smorzamento oscillazioni Charge First Surplus (surplus_damping)</span>
+                </label>
+
+                <div className="ems-slider-row">
+                  <div className="ems-slider-head">
+                    <span>Deadband regolazione rete</span>
+                    <strong className="mono">{form.deadband} W</strong>
+                  </div>
+                  <input
+                    type="range"
+                    min={5}
+                    max={150}
+                    step={5}
+                    disabled={!isAdmin}
+                    value={form.deadband}
+                    onChange={(e) => updateField("deadband", Number(e.target.value))}
+                  />
+                </div>
+
+                <div className="ems-slider-row">
+                  <div className="ems-slider-head">
+                    <span>Rampa variazione setpoint</span>
+                    <strong className="mono">{form.ramp} W/s</strong>
+                  </div>
+                  <input
+                    type="range"
+                    min={50}
+                    max={1500}
+                    step={25}
+                    disabled={!isAdmin}
+                    value={form.ramp}
+                    onChange={(e) => updateField("ramp", Number(e.target.value))}
+                  />
+                </div>
+              </div>
+            </article>
           </section>
           )}
 

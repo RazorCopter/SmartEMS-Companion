@@ -11,7 +11,6 @@ import { DashboardPage } from "./pages/DashboardPage";
 const HistoryPage = lazy(() => import("./pages/HistoryPage").then((m) => ({ default: m.HistoryPage })));
 const DecisionsPage = lazy(() => import("./pages/DecisionsPage").then((m) => ({ default: m.DecisionsPage })));
 const AnalysisPage = lazy(() => import("./pages/AnalysisPage").then((m) => ({ default: m.AnalysisPage })));
-const ComparisonPage = lazy(() => import("./pages/ComparisonPage").then((m) => ({ default: m.ComparisonPage })));
 const BatteryPage = lazy(() => import("./pages/BatteryPage").then((m) => ({ default: m.BatteryPage })));
 const ReportPage = lazy(() => import("./pages/ReportPage").then((m) => ({ default: m.ReportPage })));
 const NotificationsPage = lazy(() => import("./pages/NotificationsPage").then((m) => ({ default: m.NotificationsPage })));
@@ -75,14 +74,6 @@ function ThemedShell({
               element={
                 <Suspense fallback={pageFallback}>
                   <AnalysisPage />
-                </Suspense>
-              }
-            />
-            <Route
-              path="/confronto-sem"
-              element={
-                <Suspense fallback={pageFallback}>
-                  <ComparisonPage />
                 </Suspense>
               }
             />

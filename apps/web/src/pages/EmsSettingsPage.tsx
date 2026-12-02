@@ -728,6 +728,26 @@ export function EmsSettingsPage({ user }: Props) {
               })}
             </div>
 
+            {willDisablePredictive && (
+              <div
+                className="ems-subpanel"
+                style={{
+                  marginTop: 12,
+                  borderColor: "rgba(251, 191, 36, 0.45)",
+                  background: "rgba(251, 191, 36, 0.1)",
+                }}
+              >
+                <div className="ems-subpanel-title" style={{ color: "#fbbf24" }}>
+                  <AlertTriangle size={15} />
+                  <span>Passaggio a modalità manuale statica</span>
+                </div>
+                <p className="card-sub" style={{ marginTop: 4 }}>
+                  Hai selezionato una modalità manuale: premendo <strong>Invia settings all'ESP32</strong> verrà{" "}
+                  <strong>disattivato il Motore Predittivo</strong> e l'inverter manterrà la strategia scelta in modo statico.
+                </p>
+              </div>
+            )}
+
             {/* 1a. OPZIONI DINAMICHE CHARGE FIRST */}
             {showChargeFirstOptions && (
               <div className="ems-subpanel">
@@ -932,38 +952,85 @@ export function EmsSettingsPage({ user }: Props) {
 
           {/* 4. STRATEGIA STAGIONALITÀ */}
           {activeTab === "predictive" && (
-          <section className="card">
-            <div className="card-header">
-              <div>
-                <h2 className="card-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <CalendarRange size={17} />
-                  <span>4. Strategia Stagionalità &amp; Motore Predittivo</span>
-                </h2>
-                <p className="card-sub">
-                  Ricarica modulata dolce in Primavera/Estate e priorità Charge First anti-sbilanciamento in Autunno/Inverno
-                </p>
-              </div>
-              <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
-                <label className="ems-switch-pill">
-                  <input
-                    type="checkbox"
-                    checked={form.predictive === 1}
+          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            {/* AREA 1: MOTORI AUTOMATICI */}
+            <section className="grid-2">
+              <article
+                className="card"
+                style={{
+                  borderColor: form.predictive === 1 ? "rgba(16, 185, 129, 0.42)" : undefined,
+                  background: form.predictive === 1 ? "linear-gradient(135deg, rgba(16,185,129,0.08) 0%, rgba(15,23,42,0.5) 100%)" : undefined,
+                }}
+              >
+                <div className="card-header" style={{ marginBottom: 8 }}>
+                  <div>
+                    <h2 className="card-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <Cpu size={17} style={{ color: form.predictive === 1 ? "#34d399" : undefined }} />
+                      <span>Motore Predittivo</span>
+                    </h2>
+                    <p className="card-sub">
+                      Alterna automaticamente Self-Use e Charge First in base a SOC, meteo HA e previsioni FV
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={form.predictive === 1}
                     disabled={!isAdmin}
-                    onChange={(e) => updateField("predictive", e.target.checked ? 1 : 0)}
-                  />
-                  <span>Predittivo {form.predictive === 1 ? "ON" : "OFF"}</span>
-                </label>
-                <label className="ems-switch-pill">
-                  <input
-                    type="checkbox"
-                    checked={form.auto_season === 1}
+                    className={`btn ${form.predictive === 1 ? "primary" : ""}`}
+                    onClick={() => updateField("predictive", form.predictive === 1 ? 0 : 1)}
+                    style={{ minWidth: 96 }}
+                  >
+                    {form.predictive === 1 ? "ATTIVO" : "DISATTIVO"}
+                  </button>
+                </div>
+              </article>
+
+              <article
+                className="card"
+                style={{
+                  borderColor: form.auto_season === 1 ? "rgba(56, 189, 248, 0.4)" : undefined,
+                  background: form.auto_season === 1 ? "linear-gradient(135deg, rgba(56,189,248,0.08) 0%, rgba(15,23,42,0.5) 100%)" : undefined,
+                }}
+              >
+                <div className="card-header" style={{ marginBottom: 8 }}>
+                  <div>
+                    <h2 className="card-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <CalendarRange size={17} style={{ color: form.auto_season === 1 ? "#38bdf8" : undefined }} />
+                      <span>Cambio Stagione Automatico</span>
+                    </h2>
+                    <p className="card-sub">
+                      Passa tra profilo Estate e Inverno ({fmtMmDd(form.winter_start)} → {fmtMmDd(form.winter_end)})
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={form.auto_season === 1}
                     disabled={!isAdmin}
-                    onChange={(e) => updateField("auto_season", e.target.checked ? 1 : 0)}
-                  />
-                  <span>Stagione Auto {form.auto_season === 1 ? "ON" : "OFF"}</span>
-                </label>
+                    className={`btn ${form.auto_season === 1 ? "primary" : ""}`}
+                    onClick={() => updateField("auto_season", form.auto_season === 1 ? 0 : 1)}
+                    style={{ minWidth: 96 }}
+                  >
+                    {form.auto_season === 1 ? "ATTIVO" : "DISATTIVO"}
+                  </button>
+                </div>
+              </article>
+            </section>
+
+            {/* AREA 2: PROFILI STAGIONALI */}
+            <section className="card">
+              <div className="card-header">
+                <div>
+                  <h2 className="card-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <Sun size={17} style={{ color: "#fbbf24" }} />
+                    <span>Parametri Stagionali &amp; Target</span>
+                  </h2>
+                  <p className="card-sub">
+                    Ricarica modulata dolce in Primavera/Estate e priorità Charge First anti-sbilanciamento in Autunno/Inverno
+                  </p>
+                </div>
               </div>
-            </div>
 
             <div className="grid-2" style={{ marginTop: 12 }}>
               {/* 4a. PRIMAVERA / ESTATE */}
@@ -1056,20 +1123,21 @@ export function EmsSettingsPage({ user }: Props) {
               </div>
             </div>
 
-            {/* 4c. DATE DI CAMBIO MODALITÀ */}
+            {/* AREA 3: CALENDARIO CAMBIO STAGIONE (compatto) */}
             <div className="ems-subpanel" style={{ marginTop: 14 }}>
               <div className="ems-subpanel-title">
                 <CalendarRange size={15} style={{ color: "var(--accent-teal)" }} />
-                <span>Date di cambio modalità stagionale</span>
+                <span>Calendario cambio modalità stagionale</span>
               </div>
-              <div className="grid-2" style={{ marginTop: 10 }}>
-                <div className="ems-date-picker">
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 20, alignItems: "center", marginTop: 10 }}>
+                <div className="ems-date-picker" style={{ flex: "0 1 auto" }}>
                   <span className="ems-date-label">
                     <Snowflake size={13} style={{ color: "#38bdf8" }} /> Inizio Autunno / Inverno
                   </span>
-                  <div className="ems-date-selects">
+                  <div className="ems-date-selects" style={{ display: "flex", gap: 8 }}>
                     <select
-                      className="input-field"
+                      className="input-field mono"
+                      style={{ width: 68 }}
                       disabled={!isAdmin}
                       value={winterStartParts.day}
                       onChange={(e) => updateField("winter_start", joinMmDd(winterStartParts.month, Number(e.target.value)))}
@@ -1080,6 +1148,7 @@ export function EmsSettingsPage({ user }: Props) {
                     </select>
                     <select
                       className="input-field"
+                      style={{ width: 145 }}
                       disabled={!isAdmin}
                       value={winterStartParts.month}
                       onChange={(e) => updateField("winter_start", joinMmDd(Number(e.target.value), winterStartParts.day))}
@@ -1091,13 +1160,14 @@ export function EmsSettingsPage({ user }: Props) {
                   </div>
                 </div>
 
-                <div className="ems-date-picker">
+                <div className="ems-date-picker" style={{ flex: "0 1 auto" }}>
                   <span className="ems-date-label">
                     <Sun size={13} style={{ color: "#fbbf24" }} /> Fine Inverno / Inizio Primavera-Estate
                   </span>
-                  <div className="ems-date-selects">
+                  <div className="ems-date-selects" style={{ display: "flex", gap: 8 }}>
                     <select
-                      className="input-field"
+                      className="input-field mono"
+                      style={{ width: 68 }}
                       disabled={!isAdmin}
                       value={winterEndParts.day}
                       onChange={(e) => updateField("winter_end", joinMmDd(winterEndParts.month, Number(e.target.value)))}
@@ -1108,6 +1178,7 @@ export function EmsSettingsPage({ user }: Props) {
                     </select>
                     <select
                       className="input-field"
+                      style={{ width: 145 }}
                       disabled={!isAdmin}
                       value={winterEndParts.month}
                       onChange={(e) => updateField("winter_end", joinMmDd(Number(e.target.value), winterEndParts.day))}
@@ -1121,6 +1192,7 @@ export function EmsSettingsPage({ user }: Props) {
               </div>
             </div>
           </section>
+          </div>
           )}
 
           {/* 5. NEBBIA & AVANZATE */}

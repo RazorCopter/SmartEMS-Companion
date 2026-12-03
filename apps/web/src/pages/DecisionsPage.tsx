@@ -113,6 +113,8 @@ export function DecisionsPage() {
   const [strategyFilter, setStrategyFilter] = useState<string>("");
   const [safetyOnly, setSafetyOnly] = useState(false);
   const [compactTimeline, setCompactTimeline] = useState(true);
+  const [showTimelineEvents, setShowTimelineEvents] = useState(true);
+  const [expandedEventsNode, setExpandedEventsNode] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(() => searchParams.get("id"));
 
   const decQuery = useQuery({
@@ -227,16 +229,28 @@ export function DecisionsPage() {
               {timelineSteps.length} fasi principali ({intervals.length} intervalli grezzi) · {decQuery.data?.total ?? 0} decisioni
             </p>
           </div>
-          {intervals.length > 0 && (
-            <button
-              type="button"
-              className="btn"
-              style={{ fontSize: 11.5, padding: "5px 10px" }}
-              onClick={() => setCompactTimeline((v) => !v)}
-            >
-              {compactTimeline ? `Mostra tutti (${intervals.length})` : "Compatta micro-transizioni"}
-            </button>
-          )}
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            {events.length > 0 && (
+              <button
+                type="button"
+                className={`btn ${showTimelineEvents ? "primary" : ""}`}
+                style={{ fontSize: 11.5, padding: "5px 10px" }}
+                onClick={() => setShowTimelineEvents((v) => !v)}
+              >
+                {showTimelineEvents ? `Eventi sulla timeline (${events.length})` : `Mostra eventi (${events.length})`}
+              </button>
+            )}
+            {intervals.length > 0 && (
+              <button
+                type="button"
+                className="btn"
+                style={{ fontSize: 11.5, padding: "5px 10px" }}
+                onClick={() => setCompactTimeline((v) => !v)}
+              >
+                {compactTimeline ? `Mostra tutti (${intervals.length})` : "Compatta micro-transizioni"}
+              </button>
+            )}
+          </div>
         </div>
         {timelineSteps.length === 0 ? (
           <p className="card-sub">Nessun intervallo registrato nella finestra selezionata.</p>
@@ -249,29 +263,86 @@ export function DecisionsPage() {
                 const isLast = idx === timelineSteps.length - 1;
                 const startHm = fmtClockHm(iv.started_at);
                 const endHm = fmtClockHm(iv.ended_at);
+                const nodeKey = `${iv.id}-${idx}`;
+                const startMs = Date.parse(iv.started_at);
+                const endMs = isLast ? Number.POSITIVE_INFINITY : Date.parse(iv.ended_at);
+                const nodeEvents = showTimelineEvents
+                  ? events.filter((ev) => {
+                      const t = Date.parse(ev.occurred_at);
+                      if (!Number.isFinite(t) || !Number.isFinite(startMs)) return false;
+                      return t >= startMs && t <= endMs;
+                    })
+                  : [];
+                const isExpanded = expandedEventsNode === nodeKey;
+                const visibleEvents = isExpanded ? nodeEvents : nodeEvents.slice(0, 4);
+                const hiddenCount = Math.max(0, nodeEvents.length - visibleEvents.length);
+
+                const eventTone = (ev: any) => {
+                  const tp = String(ev.event_type ?? "");
+                  if (ev.severity === "warning" || tp === "ESP_REBOOT" || tp === "HA_OFFLINE") return "warn";
+                  if (tp === "MODE_LIVE_ACTIVE" || tp === "HA_ONLINE") return "ok";
+                  if (tp === "STRATEGY_CHANGE") return "info";
+                  return "neutral";
+                };
+
+                const cardBody = (
+                  <div className="st-card">
+                    <div className="st-time mono">{startHm}</div>
+                    <div className="st-title">{strategyLabel(iv.strategy)}</div>
+                    <div className="st-meta">
+                      <span>{fmtDurHm(iv.duration_s)}</span>
+                      <span>·</span>
+                      <span className="mono">{startHm}–{isLast ? "ora" : endHm}</span>
+                    </div>
+                    <div className="st-sub">
+                      {iv.decision_count.toLocaleString("it-IT")} decisioni
+                      {iv.absorbedCount > 0 ? ` · ${iv.absorbedCount} brevi transizioni` : ""}
+                    </div>
+                    {nodeEvents.length > 0 && (
+                      <div className="st-events-list" aria-label="Eventi nella fase">
+                        {visibleEvents.map((ev) => (
+                          <span
+                            key={ev.id}
+                            className={`st-event-chip st-ev-${eventTone(ev)}`}
+                            title={`${fmtClockHm(ev.occurred_at)} · ${ev.title}${ev.detail ? ` — ${ev.detail}` : ""}`}
+                          >
+                            <span className="st-event-dot" aria-hidden="true" />
+                            <span className="st-event-time mono">{fmtClockHm(ev.occurred_at)}</span>
+                            <span className="st-event-text">{ev.title}</span>
+                          </span>
+                        ))}
+                        {hiddenCount > 0 && (
+                          <button
+                            type="button"
+                            className="st-event-more"
+                            onClick={() => setExpandedEventsNode(nodeKey)}
+                          >
+                            +{hiddenCount} altri
+                          </button>
+                        )}
+                        {isExpanded && nodeEvents.length > 4 && (
+                          <button
+                            type="button"
+                            className="st-event-more"
+                            onClick={() => setExpandedEventsNode(null)}
+                          >
+                            Comprimi
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+
                 return (
                   <div
-                    key={`${iv.id}-${idx}`}
+                    key={nodeKey}
                     className={`st-node ${isTop ? "st-node-top" : "st-node-bottom"} ${isLast ? "st-node-active" : ""}`}
                     role="listitem"
                     style={{ ["--st-color" as string]: col.ring, ["--st-fg" as string]: col.fg }}
                   >
                     <div className="st-slot st-slot-top">
-                      {isTop && (
-                        <div className="st-card">
-                          <div className="st-time mono">{startHm}</div>
-                          <div className="st-title">{strategyLabel(iv.strategy)}</div>
-                          <div className="st-meta">
-                            <span>{fmtDurHm(iv.duration_s)}</span>
-                            <span>·</span>
-                            <span className="mono">{startHm}–{isLast ? "ora" : endHm}</span>
-                          </div>
-                          <div className="st-sub">
-                            {iv.decision_count.toLocaleString("it-IT")} decisioni
-                            {iv.absorbedCount > 0 ? ` · ${iv.absorbedCount} brevi transizioni` : ""}
-                          </div>
-                        </div>
-                      )}
+                      {isTop && cardBody}
                     </div>
 
                     <div className="st-rail-cell">
@@ -293,21 +364,7 @@ export function DecisionsPage() {
                     </div>
 
                     <div className="st-slot st-slot-bottom">
-                      {!isTop && (
-                        <div className="st-card">
-                          <div className="st-time mono">{startHm}</div>
-                          <div className="st-title">{strategyLabel(iv.strategy)}</div>
-                          <div className="st-meta">
-                            <span>{fmtDurHm(iv.duration_s)}</span>
-                            <span>·</span>
-                            <span className="mono">{startHm}–{isLast ? "ora" : endHm}</span>
-                          </div>
-                          <div className="st-sub">
-                            {iv.decision_count.toLocaleString("it-IT")} decisioni
-                            {iv.absorbedCount > 0 ? ` · ${iv.absorbedCount} brevi transizioni` : ""}
-                          </div>
-                        </div>
-                      )}
+                      {!isTop && cardBody}
                     </div>
                   </div>
                 );

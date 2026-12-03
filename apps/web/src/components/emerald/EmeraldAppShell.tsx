@@ -1,6 +1,7 @@
 import { version as companionVersion } from "../../../package.json";
 import { useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
+import { motion } from "motion/react";
 import {
   Activity,
   BarChart3,
@@ -36,6 +37,8 @@ export interface AppShellProps {
   onLogout: () => void;
 }
 import { useTheme } from "../../theme/useTheme";
+import { springSnappy } from "../../lib/motionPresets";
+import { StatusIsland } from "./StatusIsland";
 
 const NAV_GROUPS = [
   {
@@ -145,8 +148,20 @@ export function EmeraldAppShell({ user, system, theme, onToggleTheme, onLogout }
                     className={({ isActive }) => `em-nav-item ${isActive ? "active" : ""}`}
                     title={label}
                   >
-                    <Icon size={18} aria-hidden="true" />
-                    {!collapsed && <span>{label}</span>}
+                    {({ isActive }) => (
+                      <>
+                        {isActive && (
+                          <motion.span
+                            layoutId="em-nav-active-pill"
+                            className="em-nav-active-bg"
+                            transition={springSnappy}
+                            aria-hidden="true"
+                          />
+                        )}
+                        <Icon size={18} aria-hidden="true" style={{ position: "relative", zIndex: 1 }} />
+                        {!collapsed && <span style={{ position: "relative", zIndex: 1 }}>{label}</span>}
+                      </>
+                    )}
                   </NavLink>
                 ))}
               </div>
@@ -246,6 +261,13 @@ export function EmeraldAppShell({ user, system, theme, onToggleTheme, onLogout }
             </div>
           </div>
           <div className="em-mobile-header-right">
+            <StatusIsland
+              espStatus={espStatus}
+              mqttStatus={mqttStatus}
+              haStatus={haStatus}
+              skewMs={skewMs}
+              anyOffline={anyOffline}
+            />
             <button
               type="button"
               className="btn em-mobile-sys-btn"
@@ -255,7 +277,6 @@ export function EmeraldAppShell({ user, system, theme, onToggleTheme, onLogout }
               <Server size={14} />
               <span>Impianto</span>
             </button>
-            <span className="em-status-pill em-tone-shadow">SHADOW</span>
           </div>
         </header>
 

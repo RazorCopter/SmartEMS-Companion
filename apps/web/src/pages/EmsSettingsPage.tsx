@@ -16,7 +16,10 @@ import {
   X,
   Zap,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { apiFetch, type AuthUser } from "../lib/api";
+import { springSheet, springSnappy } from "../lib/motionPresets";
+import { HoldToConfirmButton } from "../components/emerald/HoldToConfirmButton";
 import { PageHeader } from "../components/shared/PageHeader";
 
 interface Props {
@@ -565,16 +568,25 @@ export function EmsSettingsPage({ user }: Props) {
                   aria-selected={isActive}
                   className={`ems-tab-btn ${isActive ? "active" : ""}`}
                   onClick={() => setActiveTab(tab.id)}
+                  style={{ position: "relative" }}
                 >
-                  <span className="ems-tab-icon">
+                  {isActive && (
+                    <motion.span
+                      layoutId="ems-tab-active-pill"
+                      className="ems-tab-active-bg"
+                      transition={springSnappy}
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className="ems-tab-icon" style={{ position: "relative", zIndex: 1 }}>
                     <Icon size={17} />
                   </span>
-                  <span className="ems-tab-text">
+                  <span className="ems-tab-text" style={{ position: "relative", zIndex: 1 }}>
                     <strong>{tab.label}</strong>
                     <small>{tab.sub}</small>
                   </span>
                   {tabDiffCount > 0 && (
-                    <span className="ems-tab-badge" title={`${tabDiffCount} modifiche in sospeso`}>
+                    <span className="ems-tab-badge" style={{ position: "relative", zIndex: 1 }} title={`${tabDiffCount} modifiche in sospeso`}>
                       {tabDiffCount}
                     </span>
                   )}
@@ -1399,10 +1411,14 @@ export function EmsSettingsPage({ user }: Props) {
 
           {/* BARRA AZIONI STICKY */}
           {isAdmin && (
-            <section className="card ems-action-bar">
+            <motion.section layout transition={springSnappy} className="card ems-action-bar">
               <div>
                 <strong>
-                  {changes.length === 0
+                  {saveMutation.isPending
+                    ? "Invio all'ESP32 in corso…"
+                    : feedback?.ok && changes.length === 0
+                    ? "Salvato in NVS ✓"
+                    : changes.length === 0
                     ? "Nessuna modifica in sospeso"
                     : `${changes.length} ${changes.length === 1 ? "parametro modificato" : "parametri modificati"}`}
                 </strong>
@@ -1430,141 +1446,195 @@ export function EmsSettingsPage({ user }: Props) {
                   onClick={() => setConfirmOpen(true)}
                 >
                   <Send size={14} />
-                  <span>Invia settings all'ESP32</span>
+                  <span>{saveMutation.isPending ? "Invio…" : "Invia settings all'ESP32"}</span>
                 </button>
               </div>
-            </section>
+            </motion.section>
           )}
         </>
       )}
 
       {/* MODALE DI CONFERMA OBBLIGATORIA */}
-      {confirmOpen && (
-        <div className="ems-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="ems-confirm-title">
-          <div className="ems-modal-card">
-            <div className="ems-modal-head">
-              <AlertTriangle size={22} style={{ color: "#fbbf24" }} />
-              <div>
-                <h3 id="ems-confirm-title">Invio settings EMS — Sei sicuro?</h3>
-                <p className="card-sub">
-                  Stai per trasmettere le seguenti modifiche direttamente all'ESP32 ({changes.length}):
-                </p>
-              </div>
-            </div>
-
-            {willDisablePredictive && (
-              <div
-                className="ems-subpanel"
-                style={{
-                  marginTop: 0,
-                  marginBottom: 12,
-                  borderColor: "rgba(251, 191, 36, 0.45)",
-                  background: "rgba(251, 191, 36, 0.1)",
-                }}
-              >
-                <div className="ems-subpanel-title" style={{ color: "#fbbf24" }}>
-                  <AlertTriangle size={15} />
-                  <span>Passaggio a modalità manuale statica</span>
+      <AnimatePresence>
+        {confirmOpen && (
+          <motion.div
+            key="ems-confirm-backdrop"
+            className="ems-modal-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="ems-confirm-title"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+          >
+            <motion.div
+              className="ems-modal-card"
+              initial={{ opacity: 0, scale: 0.95, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 8 }}
+              transition={springSheet}
+            >
+              <div className="ems-modal-head">
+                <AlertTriangle size={22} style={{ color: "#fbbf24" }} />
+                <div>
+                  <h3 id="ems-confirm-title">Invio settings EMS — Sei sicuro?</h3>
+                  <p className="card-sub">
+                    Stai per trasmettere le seguenti modifiche direttamente all'ESP32 ({changes.length}):
+                  </p>
                 </div>
-                <p className="card-sub" style={{ marginTop: 4 }}>
-                  Hai forzato manualmente una strategia: confermando verrà <strong>disattivato il Motore Predittivo</strong>{" "}
-                  e l'ESP32 manterrà la modalità scelta in modo statico finché non riattivi il Predittivo nel tab{" "}
-                  <em>Stagionalità &amp; Predittivo</em>.
-                </p>
               </div>
-            )}
 
-            <div className="ems-diff-list">
-              {changes.map((c) => (
-                <div key={c.key} className="ems-diff-row">
-                  <span className="ems-diff-label">{FIELD_LABELS[c.key]}</span>
-                  <span className="ems-diff-vals mono">
-                    <span className="ems-diff-old">{formatDiffVal(c.key, c.before)}</span>
-                    <span>→</span>
-                    <strong className="ems-diff-new">{formatDiffVal(c.key, c.after)}</strong>
-                  </span>
+              {willDisablePredictive && (
+                <div
+                  className="ems-subpanel"
+                  style={{
+                    marginTop: 0,
+                    marginBottom: 12,
+                    borderColor: "rgba(251, 191, 36, 0.45)",
+                    background: "rgba(251, 191, 36, 0.1)",
+                  }}
+                >
+                  <div className="ems-subpanel-title" style={{ color: "#fbbf24" }}>
+                    <AlertTriangle size={15} />
+                    <span>Passaggio a modalità manuale statica</span>
+                  </div>
+                  <p className="card-sub" style={{ marginTop: 4 }}>
+                    Hai forzato manualmente una strategia: confermando verrà <strong>disattivato il Motore Predittivo</strong>{" "}
+                    e l'ESP32 manterrà la modalità scelta in modo statico finché non riattivi il Predittivo nel tab{" "}
+                    <em>Stagionalità &amp; Predittivo</em>.
+                  </p>
                 </div>
-              ))}
-            </div>
+              )}
 
-            <div className="ems-modal-actions">
-              <button
-                type="button"
-                className="btn"
-                disabled={saveMutation.isPending}
-                onClick={() => setConfirmOpen(false)}
-              >
-                NO, Annulla
-              </button>
-              <button
-                type="button"
-                className="btn primary"
-                disabled={saveMutation.isPending}
-                onClick={confirmAndSend}
-              >
-                {saveMutation.isPending ? "Invio in corso..." : "SÌ, Invia all'ESP32"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+              <div className="ems-diff-list">
+                {changes.map((c) => (
+                  <div key={c.key} className="ems-diff-row">
+                    <span className="ems-diff-label">{FIELD_LABELS[c.key]}</span>
+                    <span className="ems-diff-vals mono">
+                      <span className="ems-diff-old">{formatDiffVal(c.key, c.before)}</span>
+                      <span>→</span>
+                      <strong className="ems-diff-new">{formatDiffVal(c.key, c.after)}</strong>
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              <div className="ems-modal-actions">
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={saveMutation.isPending}
+                  onClick={() => setConfirmOpen(false)}
+                >
+                  NO, Annulla
+                </button>
+                {willDisablePredictive ? (
+                  <HoldToConfirmButton
+                    className="btn primary"
+                    disabled={saveMutation.isPending}
+                    onConfirm={confirmAndSend}
+                    holdLabel="Tieni premuto per disattivare Predittivo…"
+                  >
+                    {saveMutation.isPending ? "Invio in corso..." : "Tieni premuto: Invia e passa in manuale"}
+                  </HoldToConfirmButton>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn primary"
+                    disabled={saveMutation.isPending}
+                    onClick={confirmAndSend}
+                  >
+                    {saveMutation.isPending ? "Invio in corso..." : "SÌ, Invia all'ESP32"}
+                  </button>
+                )}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* MODALE CONFERMA CAMBIO MODALITÀ SHADOW / LIVE */}
-      {pendingOperatingMode && (
-        <div className="ems-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="ems-mode-confirm-title">
-          <div className="ems-modal-card">
-            <div className="ems-modal-head">
-              <AlertTriangle size={22} style={{ color: pendingOperatingMode === "LIVE" ? "#10b981" : "#fbbf24" }} />
-              <div>
-                <h3 id="ems-mode-confirm-title">
-                  {pendingOperatingMode === "LIVE"
-                    ? "Attivare la modalità LIVE sull'ESP32?"
-                    : "Riportare l'ESP32 in modalità SHADOW?"}
-                </h3>
-                <p className="card-sub">
-                  {pendingOperatingMode === "LIVE"
-                    ? "L'ESP32 salverà desired_mode=LIVE in NVS, sbloccherà eventuali fault latchati e avvierà il controllo reale con Failsafe automatico."
-                    : "L'ESP32 rilascerà subito l'inverter in Self-Use nativo e salverà desired_mode=SHADOW in NVS."}
-                </p>
+      <AnimatePresence>
+        {pendingOperatingMode && (
+          <motion.div
+            key="ems-mode-backdrop"
+            className="ems-modal-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="ems-mode-confirm-title"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+          >
+            <motion.div
+              className="ems-modal-card"
+              initial={{ opacity: 0, scale: 0.95, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 8 }}
+              transition={springSheet}
+            >
+              <div className="ems-modal-head">
+                <AlertTriangle size={22} style={{ color: pendingOperatingMode === "LIVE" ? "#10b981" : "#fbbf24" }} />
+                <div>
+                  <h3 id="ems-mode-confirm-title">
+                    {pendingOperatingMode === "LIVE"
+                      ? "Attivare la modalità LIVE sull'ESP32?"
+                      : "Riportare l'ESP32 in modalità SHADOW?"}
+                  </h3>
+                  <p className="card-sub">
+                    {pendingOperatingMode === "LIVE"
+                      ? "L'ESP32 salverà desired_mode=LIVE in NVS, sbloccherà eventuali fault latchati e avvierà il controllo reale con Failsafe automatico."
+                      : "L'ESP32 rilascerà subito l'inverter in Self-Use nativo e salverà desired_mode=SHADOW in NVS."}
+                  </p>
+                </div>
               </div>
-            </div>
 
-            <div className="ems-diff-list">
-              <div className="ems-diff-row">
-                <span className="ems-diff-label">Modalità operativa</span>
-                <span className="ems-diff-vals mono">
-                  <span className="ems-diff-old">{currentOperatingMode}</span>
-                  <span>→</span>
-                  <strong className="ems-diff-new">{pendingOperatingMode}</strong>
-                </span>
+              <div className="ems-diff-list">
+                <div className="ems-diff-row">
+                  <span className="ems-diff-label">Modalità operativa</span>
+                  <span className="ems-diff-vals mono">
+                    <span className="ems-diff-old">{currentOperatingMode}</span>
+                    <span>→</span>
+                    <strong className="ems-diff-new">{pendingOperatingMode}</strong>
+                  </span>
+                </div>
               </div>
-            </div>
 
-            <div className="ems-modal-actions">
-              <button
-                type="button"
-                className="btn"
-                disabled={modeMutation.isPending}
-                onClick={() => setPendingOperatingMode(null)}
-              >
-                NO, Annulla
-              </button>
-              <button
-                type="button"
-                className="btn primary"
-                disabled={modeMutation.isPending}
-                onClick={() => modeMutation.mutate(pendingOperatingMode)}
-              >
-                {modeMutation.isPending
-                  ? "Invio comando..."
-                  : pendingOperatingMode === "LIVE"
-                    ? "SÌ, Attiva LIVE"
-                    : "SÌ, Passa a SHADOW"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+              <div className="ems-modal-actions">
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={modeMutation.isPending}
+                  onClick={() => setPendingOperatingMode(null)}
+                >
+                  NO, Annulla
+                </button>
+                {pendingOperatingMode === "LIVE" ? (
+                  <HoldToConfirmButton
+                    className="btn primary"
+                    disabled={modeMutation.isPending}
+                    onConfirm={() => modeMutation.mutate("LIVE")}
+                    holdLabel="Attivazione LIVE…"
+                  >
+                    {modeMutation.isPending ? "Invio comando..." : "Tieni premuto: Attiva LIVE"}
+                  </HoldToConfirmButton>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn primary"
+                    disabled={modeMutation.isPending}
+                    onClick={() => modeMutation.mutate(pendingOperatingMode)}
+                  >
+                    {modeMutation.isPending ? "Invio comando..." : "SÌ, Passa a SHADOW"}
+                  </button>
+                )}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

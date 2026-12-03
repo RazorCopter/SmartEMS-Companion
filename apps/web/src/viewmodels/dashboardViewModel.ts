@@ -1,6 +1,12 @@
 import type { EChartsOption } from "echarts";
 import type { ChartPalette } from "../theme/themeTypes";
 import {
+  bklitAreaGradient,
+  bklitAxisLineClean,
+  bklitLineEnhancement,
+  bklitTooltipConfig,
+} from "../lib/bklitChartTheme";
+import {
   fmtPct,
   humanDecisionDetail,
   strategyLabel,
@@ -249,20 +255,8 @@ export function buildLiveChartOption(
 ): EChartsOption {
   const strategyAreas = buildStrategyMarkAreas(series);
   return {
-    grid: { top: 34, right: 44, bottom: 26, left: 46 },
-    tooltip: {
-      trigger: "axis",
-      confine: true,
-      backgroundColor: chartPalette.tooltipBg,
-      borderColor: chartPalette.tooltipBorder,
-      borderWidth: 1,
-      padding: [8, 12],
-      textStyle: { color: chartPalette.textPrimary, fontSize: 12 },
-      axisPointer: {
-        type: "line",
-        lineStyle: { color: "rgba(0, 240, 255, 0.35)", width: 1, type: "dashed" },
-      },
-    },
+    grid: { top: 36, right: 44, bottom: 28, left: 46 },
+    tooltip: bklitTooltipConfig(chartPalette),
     legend: {
       top: 0,
       left: 0,
@@ -272,6 +266,7 @@ export function buildLiveChartOption(
     },
     xAxis: {
       type: "category",
+      ...bklitAxisLineClean,
       data: series.map((p) =>
         new Date(p.timestamp).toLocaleTimeString("it-IT", {
           timeZone: timezone || "Europe/Rome",
@@ -284,17 +279,19 @@ export function buildLiveChartOption(
     yAxis: [
       {
         type: "value",
+        ...bklitAxisLineClean,
         axisLabel: {
           color: chartPalette.axisLabel,
           fontSize: 10.5,
           formatter: (v: number) => (Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(1)}k` : `${Math.round(v)} W`),
         },
-        splitLine: { lineStyle: { color: chartPalette.splitLine, type: "dashed" } },
+        splitLine: { lineStyle: { color: "rgba(148, 163, 184, 0.08)", type: "dashed" } },
       },
       {
         type: "value",
         min: 0,
         max: 100,
+        ...bklitAxisLineClean,
         axisLabel: { color: chartPalette.axisLabel, fontSize: 10.5, formatter: "{value}%" },
         splitLine: { show: false },
       },
@@ -303,40 +300,38 @@ export function buildLiveChartOption(
       {
         name: "FV",
         type: "line",
-        showSymbol: false,
-        smooth: 0.2,
+        ...bklitLineEnhancement(chartPalette.pv, 0.34),
         connectNulls: false,
         lineStyle: { color: chartPalette.pv, width: 2.2 },
         itemStyle: { color: chartPalette.pv },
-        areaStyle: { color: chartPalette.pvArea },
+        areaStyle: { color: bklitAreaGradient(chartPalette.pv, 0.30, 0.0) },
         markArea: strategyAreas.length > 0 ? { silent: true, data: strategyAreas } : undefined,
         data: series.map((p) => p.pv_w),
       },
       {
         name: "Casa",
         type: "line",
-        showSymbol: false,
-        smooth: 0.2,
+        ...bklitLineEnhancement(chartPalette.home, 0.34),
         connectNulls: false,
         lineStyle: { color: chartPalette.home, width: 2 },
         itemStyle: { color: chartPalette.home },
+        areaStyle: { color: bklitAreaGradient(chartPalette.home, 0.12, 0.0) },
         data: series.map((p) => p.load_w),
       },
       {
         name: "Batteria",
         type: "line",
-        showSymbol: false,
-        smooth: 0.2,
+        ...bklitLineEnhancement(chartPalette.battery, 0.34),
         connectNulls: false,
         lineStyle: { color: chartPalette.battery, width: 2 },
         itemStyle: { color: chartPalette.battery },
+        areaStyle: { color: bklitAreaGradient(chartPalette.battery, 0.14, 0.0) },
         data: series.map((p) => p.battery_w),
       },
       {
         name: "Rete",
         type: "line",
-        showSymbol: false,
-        smooth: 0.2,
+        ...bklitLineEnhancement(chartPalette.grid, 0.32),
         connectNulls: false,
         lineStyle: { color: chartPalette.grid, width: 1.8 },
         itemStyle: { color: chartPalette.grid },
@@ -346,7 +341,7 @@ export function buildLiveChartOption(
         name: "SOC",
         type: "line",
         yAxisIndex: 1,
-        showSymbol: false,
+        ...bklitLineEnhancement(chartPalette.soc, 0.3),
         connectNulls: false,
         lineStyle: { color: chartPalette.soc, width: 1.6, type: "dashed" },
         itemStyle: { color: chartPalette.soc },

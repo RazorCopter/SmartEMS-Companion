@@ -1,10 +1,18 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { EChartsOption } from "echarts";
+import { motion } from "motion/react";
 import { apiFetch } from "../lib/api";
 import { fmtKwh, fmtNum, fmtPct, fmtTime, fmtWatts, type TimeRange } from "../lib/format";
+import { springSnappy } from "../lib/motionPresets";
 import { EChart } from "../components/EChart";
 import { PageHeader } from "../components/shared/PageHeader";
+import {
+  bklitAreaGradient,
+  bklitAxisLineClean,
+  bklitLineEnhancement,
+  bklitTooltipConfig,
+} from "../lib/bklitChartTheme";
 import { useTheme } from "../theme/useTheme";
 
 function ProvBadge({ provenance }: { provenance: string }) {
@@ -31,27 +39,22 @@ export function BatteryPage() {
 
   const chartOption: EChartsOption = useMemo(() => {
     return {
-      tooltip: {
-        trigger: "axis",
-        confine: true,
-        backgroundColor: chartPalette.tooltipBg,
-        borderColor: chartPalette.tooltipBorder,
-        textStyle: { color: chartPalette.textPrimary, fontSize: 12 },
-      },
+      tooltip: bklitTooltipConfig(chartPalette),
       legend: { top: 0, textStyle: { color: chartPalette.textSecondary, fontSize: 11 } },
-      grid: { top: 38, right: 48, bottom: 28, left: 48 },
+      grid: { top: 40, right: 48, bottom: 30, left: 48 },
       xAxis: {
         type: "category",
+        ...bklitAxisLineClean,
         data: hist.map((p) => new Date(p.timestamp).toLocaleTimeString("it-IT", { timeZone: "Europe/Rome", hour: "2-digit", minute: "2-digit" })),
         axisLabel: { color: chartPalette.axisLabel, fontSize: 10 },
       },
       yAxis: [
-        { type: "value", name: "SOC %", min: 0, max: 100, axisLabel: { color: chartPalette.axisLabel, formatter: "{value}%" }, splitLine: { lineStyle: { color: chartPalette.splitLine } } },
-        { type: "value", name: "W", axisLabel: { color: chartPalette.axisLabel }, splitLine: { show: false } },
+        { type: "value", name: "SOC %", min: 0, max: 100, ...bklitAxisLineClean, axisLabel: { color: chartPalette.axisLabel, formatter: "{value}%" }, splitLine: { lineStyle: { color: "rgba(148, 163, 184, 0.08)", type: "dashed" } } },
+        { type: "value", name: "W", ...bklitAxisLineClean, axisLabel: { color: chartPalette.axisLabel }, splitLine: { show: false } },
       ],
       series: [
-        { name: "SOC %", type: "line", showSymbol: false, connectNulls: false, lineStyle: { color: chartPalette.battery, width: 2.2 }, itemStyle: { color: chartPalette.battery }, areaStyle: { color: chartPalette.batteryArea }, data: hist.map((p) => p.soc) },
-        { name: "Potenza (W)", type: "line", yAxisIndex: 1, showSymbol: false, connectNulls: false, lineStyle: { color: chartPalette.grid, width: 1.8 }, itemStyle: { color: chartPalette.grid }, data: hist.map((p) => p.battery_w) },
+        { name: "SOC %", type: "line", ...bklitLineEnhancement(chartPalette.battery, 0.34), connectNulls: false, lineStyle: { color: chartPalette.battery, width: 2.2 }, itemStyle: { color: chartPalette.battery }, areaStyle: { color: bklitAreaGradient(chartPalette.battery, 0.28, 0.0) }, data: hist.map((p) => p.soc) },
+        { name: "Potenza (W)", type: "line", yAxisIndex: 1, ...bklitLineEnhancement(chartPalette.grid, 0.3), connectNulls: false, lineStyle: { color: chartPalette.grid, width: 1.8 }, itemStyle: { color: chartPalette.grid }, areaStyle: { color: bklitAreaGradient(chartPalette.grid, 0.12, 0.0) }, data: hist.map((p) => p.battery_w) },
       ],
     };
   }, [hist, chartPalette]);
@@ -73,8 +76,24 @@ export function BatteryPage() {
         actions={
           <div className="seg-group">
             {(["today", "yesterday", "7d", "30d"] as TimeRange[]).map((r) => (
-              <button key={r} type="button" className={`seg-btn ${range === r ? "active" : ""}`} onClick={() => setRange(r)}>
-                {r === "today" ? "Oggi" : r === "yesterday" ? "Ieri" : r}
+              <button
+                key={r}
+                type="button"
+                className={`seg-btn ${range === r ? "active" : ""}`}
+                onClick={() => setRange(r)}
+                style={{ position: "relative" }}
+              >
+                {range === r && (
+                  <motion.span
+                    layoutId="battery-range-pill"
+                    className="seg-btn-active-bg"
+                    transition={springSnappy}
+                    aria-hidden="true"
+                  />
+                )}
+                <span style={{ position: "relative", zIndex: 1 }}>
+                  {r === "today" ? "Oggi" : r === "yesterday" ? "Ieri" : r}
+                </span>
               </button>
             ))}
           </div>

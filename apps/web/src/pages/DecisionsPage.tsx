@@ -7,6 +7,12 @@ import { apiFetch } from "../lib/api";
 import { fmtTime, fmtWatts, reasonLabel, strategyLabel, type TimeRange } from "../lib/format";
 import { EChart } from "../components/EChart";
 import { PageHeader } from "../components/shared/PageHeader";
+import {
+  bklitAreaGradient,
+  bklitAxisLineClean,
+  bklitLineEnhancement,
+  bklitTooltipConfig,
+} from "../lib/bklitChartTheme";
 import { useTheme } from "../theme/useTheme";
 
 const STRATEGY_COLORS: Record<string, { bg: string; fg: string; ring: string }> = {
@@ -142,32 +148,28 @@ export function DecisionsPage() {
 
   const chartOption: EChartsOption = useMemo(() => {
     return {
-      tooltip: {
-        trigger: "axis",
-        confine: true,
-        backgroundColor: chartPalette.tooltipBg,
-        borderColor: chartPalette.tooltipBorder,
-        textStyle: { color: chartPalette.textPrimary, fontSize: 12 },
-      },
+      tooltip: bklitTooltipConfig(chartPalette),
       legend: { top: 0, textStyle: { color: chartPalette.textSecondary, fontSize: 11 } },
-      grid: { top: 52, right: 20, bottom: 32, left: 52 },
+      grid: { top: 52, right: 20, bottom: 34, left: 52 },
       xAxis: {
         type: "category",
+        ...bklitAxisLineClean,
         data: decisions.map((d) => new Date(d.source_timestamp).toLocaleTimeString("it-IT", { timeZone: "Europe/Rome" })),
         axisLabel: { color: chartPalette.axisLabel, fontSize: 10 },
       },
       yAxis: {
         type: "value",
         name: "W",
+        ...bklitAxisLineClean,
         axisLabel: { color: chartPalette.axisLabel, fontSize: 10 },
-        splitLine: { lineStyle: { color: chartPalette.splitLine } },
+        splitLine: { lineStyle: { color: "rgba(148, 163, 184, 0.08)", type: "dashed" } },
       },
       series: [
-        { name: "Candidato", type: "line", showSymbol: false, connectNulls: false, lineStyle: { color: chartPalette.candidate, width: 1.5, type: "dotted" }, itemStyle: { color: chartPalette.candidate }, data: decisions.map((d) => d.candidate_w) },
-        { name: "Safety-limited", type: "line", showSymbol: false, connectNulls: false, lineStyle: { color: chartPalette.safety, width: 2 }, itemStyle: { color: chartPalette.safety }, data: decisions.map((d) => d.limited_w) },
-        { name: "Simulato ESP", type: "line", showSymbol: false, connectNulls: false, lineStyle: { color: chartPalette.shadow, width: 2.4 }, itemStyle: { color: chartPalette.shadow }, data: decisions.map((d) => d.simulated_w) },
-        { name: "Batteria misurata", type: "line", showSymbol: false, connectNulls: false, lineStyle: { color: chartPalette.battery, width: 2 }, itemStyle: { color: chartPalette.battery }, data: decisions.map((d) => d.battery_w) },
-        { name: "Rete misurata", type: "line", showSymbol: false, connectNulls: false, lineStyle: { color: chartPalette.grid, width: 1.5 }, itemStyle: { color: chartPalette.grid }, data: decisions.map((d) => d.grid_w) },
+        { name: "Candidato", type: "line", ...bklitLineEnhancement(chartPalette.candidate, 0.28), connectNulls: false, lineStyle: { color: chartPalette.candidate, width: 1.5, type: "dotted" }, itemStyle: { color: chartPalette.candidate }, data: decisions.map((d) => d.candidate_w) },
+        { name: "Safety-limited", type: "line", ...bklitLineEnhancement(chartPalette.safety, 0.28), connectNulls: false, lineStyle: { color: chartPalette.safety, width: 2 }, itemStyle: { color: chartPalette.safety }, data: decisions.map((d) => d.limited_w) },
+        { name: "Simulato ESP", type: "line", ...bklitLineEnhancement(chartPalette.shadow, 0.34), connectNulls: false, lineStyle: { color: chartPalette.shadow, width: 2.4 }, itemStyle: { color: chartPalette.shadow }, areaStyle: { color: bklitAreaGradient(chartPalette.shadow, 0.22, 0.0) }, data: decisions.map((d) => d.simulated_w) },
+        { name: "Batteria misurata", type: "line", ...bklitLineEnhancement(chartPalette.battery, 0.34), connectNulls: false, lineStyle: { color: chartPalette.battery, width: 2 }, itemStyle: { color: chartPalette.battery }, areaStyle: { color: bklitAreaGradient(chartPalette.battery, 0.14, 0.0) }, data: decisions.map((d) => d.battery_w) },
+        { name: "Rete misurata", type: "line", ...bklitLineEnhancement(chartPalette.grid, 0.3), connectNulls: false, lineStyle: { color: chartPalette.grid, width: 1.5 }, itemStyle: { color: chartPalette.grid }, data: decisions.map((d) => d.grid_w) },
         { name: "Envelope Max", type: "line", showSymbol: false, connectNulls: false, lineStyle: { color: chartPalette.safety, width: 1, type: "dashed" }, itemStyle: { color: chartPalette.safety }, data: decisions.map((d) => d.safety_max_w) },
         { name: "Envelope Min", type: "line", showSymbol: false, connectNulls: false, lineStyle: { color: chartPalette.safety, width: 1, type: "dashed" }, itemStyle: { color: chartPalette.safety }, data: decisions.map((d) => d.safety_min_w) },
       ],

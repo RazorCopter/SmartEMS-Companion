@@ -14,6 +14,7 @@ import {
 import type { SystemHealthViewModel } from "../../viewmodels/dashboardViewModel";
 import { HelpTip } from "../HelpTip";
 import { espControlStatus } from "./espModeLabel";
+import { UptimeCard } from "./UptimeCard";
 import { WaveshareEsp32DinSvg } from "./WaveshareEsp32DinSvg";
 
 interface Props {
@@ -69,6 +70,15 @@ export function EmeraldSystemPanel({ system, variant = "panel" }: Props) {
   const db = system.resources?.database ?? {};
   const api = system.resources?.containers?.api ?? {};
   const fmtKb = (b: unknown) => (typeof b === "number" ? `${Math.round(b / 1024)} KB` : "N/D");
+  const scoreFor = (st?: string) => (st === "online" ? 100 : st === "degraded" ? 72 : st === "offline" ? 25 : 50);
+  const channelHealthDays = [
+    { label: "ESP32", uptimePct: scoreFor(comps.esp32?.status), note: espMeta.label },
+    { label: "Sync REST", uptimePct: scoreFor(comps.esp32_sync?.status), note: syncMeta.label },
+    { label: "MQTT", uptimePct: scoreFor(comps.mqtt?.status), note: mqttMeta.label },
+    { label: "Home Asst.", uptimePct: scoreFor(comps.home_assistant?.status), note: haMeta.label },
+    { label: "NTP", uptimePct: scoreFor(comps.ntp?.status), note: ntpMeta.label },
+    { label: "DB", uptimePct: typeof db.db_size_mb === "number" ? 100 : 60, note: typeof db.db_size_mb === "number" ? `${db.db_size_mb.toFixed(1)} MB` : "N/D" },
+  ];
 
   return (
     <article className={`em-card em-system-panel em-system-${variant}`} aria-label="Stato impianto">
@@ -165,6 +175,8 @@ export function EmeraldSystemPanel({ system, variant = "panel" }: Props) {
           <strong>{typeof db.db_size_mb === "number" ? `${db.db_size_mb.toFixed(1)} MB` : "N/D"}</strong>
         </div>
       </div>
+
+      <UptimeCard title="Salute sottosistemi live" days={channelHealthDays} />
     </article>
   );
 }

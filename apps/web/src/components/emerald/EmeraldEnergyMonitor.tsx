@@ -1,10 +1,14 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { Coins, X } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { apiFetch } from "../../lib/api";
 import { fmtAbsKw, fmtPct } from "../../lib/format";
+import { springSheet, tactileHover, tactileTap } from "../../lib/motionPresets";
 import { buildEnergyFlowModel, type NodeId, type QualityKind } from "../shared/energyFlowModel";
 import type { TelemetryLive } from "../PowerFlow";
+import { ActivityRingsCard } from "./ActivityRingsCard";
+import { AnimatedNumber } from "./AnimatedNumber";
 import { EmeraldDetailDrawer, EmeraldStatusPill } from "./EmeraldChrome";
 import { PvRoofShowcase } from "./PvRoofShowcase";
 import { BatteryShowcase, GridShowcase, HomeShowcase, type HomeLoadsPayload } from "./NodeShowcases";
@@ -739,18 +743,22 @@ export function EmeraldEnergyMonitor({
           <p className="em-card-sub">Flussi radiali istantanei · tocca un nodo per i dettagli elettrici</p>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <button
+          <motion.button
             type="button"
             className="em-econ-trigger-btn"
             onClick={() => setEconOpen(true)}
             title="Apri Bilancio Economico Oggi"
+            whileHover={tactileHover}
+            whileTap={tactileTap}
           >
             <Coins size={14} aria-hidden="true" />
             <span>Economics</span>
             {todaySavingsEur != null && (
-              <strong className="mono">+{todaySavingsEur.toFixed(2).replace(".", ",")} €</strong>
+              <strong className="mono">
+                <AnimatedNumber value={todaySavingsEur} decimals={2} prefix="+" suffix=" €" />
+              </strong>
             )}
-          </button>
+          </motion.button>
           <EmeraldStatusPill tone={statusPillTone} label={statusPillLabel} />
         </div>
       </div>
@@ -1419,83 +1427,124 @@ export function EmeraldEnergyMonitor({
         )}
       </EmeraldDetailDrawer>
 
-      {econOpen &&
-        typeof document !== "undefined" &&
+      {typeof document !== "undefined" &&
         createPortal(
-          <div
-            className="ems-modal-backdrop"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="em-econ-modal-title"
-            onClick={(e) => {
-              if (e.target === e.currentTarget) setEconOpen(false);
-            }}
-          >
-            <div className="ems-modal-card em-econ-modal">
-              <div className="em-econ-head" style={{ marginBottom: 16 }}>
-                <div>
-                  <h3
-                    id="em-econ-modal-title"
-                    style={{ margin: 0, display: "flex", alignItems: "center", gap: 8, fontSize: 16 }}
-                  >
-                    <Coins size={18} style={{ color: "#10f5a0" }} aria-hidden="true" />
-                    <span>Bilancio Economico Oggi</span>
-                  </h3>
-                  <p className="card-sub" style={{ marginTop: 4 }}>
-                    Tariffe attive: Acquisto{" "}
-                    <strong className="mono">{importEur.toFixed(3).replace(".", ",")} €/kWh</strong> · Immissione{" "}
-                    <strong className="mono">{exportEur.toFixed(3).replace(".", ",")} €/kWh</strong>
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className="btn"
-                  aria-label="Chiudi popup Economics"
-                  onClick={() => setEconOpen(false)}
-                  style={{ padding: "6px 8px" }}
+          <AnimatePresence>
+            {econOpen && (
+              <motion.div
+                key="em-econ-backdrop"
+                className="ems-modal-backdrop"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="em-econ-modal-title"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.16 }}
+                onClick={(e) => {
+                  if (e.target === e.currentTarget) setEconOpen(false);
+                }}
+              >
+                <motion.div
+                  className="ems-modal-card em-econ-modal"
+                  initial={{ opacity: 0, scale: 0.95, y: 12 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.96, y: 8 }}
+                  transition={springSheet}
                 >
-                  <X size={16} />
-                </button>
-              </div>
+                  <div className="em-econ-head" style={{ marginBottom: 16 }}>
+                    <div>
+                      <h3
+                        id="em-econ-modal-title"
+                        style={{ margin: 0, display: "flex", alignItems: "center", gap: 8, fontSize: 16 }}
+                      >
+                        <Coins size={18} style={{ color: "#10f5a0" }} aria-hidden="true" />
+                        <span>Bilancio Economico Oggi</span>
+                      </h3>
+                      <p className="card-sub" style={{ marginTop: 4 }}>
+                        Tariffe attive: Acquisto{" "}
+                        <strong className="mono">{importEur.toFixed(3).replace(".", ",")} €/kWh</strong> · Immissione{" "}
+                        <strong className="mono">{exportEur.toFixed(3).replace(".", ",")} €/kWh</strong>
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn"
+                      aria-label="Chiudi popup Economics"
+                      onClick={() => setEconOpen(false)}
+                      style={{ padding: "6px 8px" }}
+                    >
+                      <X size={16} />
+                    </button>
+                  </div>
 
-              <div className="em-econ-grid em-econ-grid-2">
-                <div className="em-econ-tile em-econ-hero">
-                  <span className="em-econ-k">Risparmio totale oggi</span>
-                  <strong className="em-econ-v mono" style={{ color: "#10f5a0" }}>
-                    {fmtEur(todaySavingsEur, "+")}
-                  </strong>
-                  <small className="em-econ-sub">Beneficio FV + Batteria</small>
-                </div>
-                <div className="em-econ-tile">
-                  <span className="em-econ-k">Spesa evitata (Autoconsumo)</span>
-                  <strong className="em-econ-v mono" style={{ color: "var(--accent-teal)" }}>
-                    {fmtEur(avoidedCostEur, "+")}
-                  </strong>
-                  <small className="em-econ-sub">
-                    {selfProducedKwh != null ? `${selfProducedKwh.toFixed(2).replace(".", ",")} kWh coperti` : "—"}
-                  </small>
-                </div>
-                <div className="em-econ-tile">
-                  <span className="em-econ-k">Ricavo immissione (SSP)</span>
-                  <strong className="em-econ-v mono" style={{ color: "#38bdf8" }}>
-                    {fmtEur(exportRevenueEur, "+")}
-                  </strong>
-                  <small className="em-econ-sub">
-                    {gridExportKwh != null ? `${gridExportKwh.toFixed(2).replace(".", ",")} kWh immessi` : "—"}
-                  </small>
-                </div>
-                <div className="em-econ-tile">
-                  <span className="em-econ-k">Costo prelievo rete</span>
-                  <strong className="em-econ-v mono" style={{ color: "#fb7185" }}>
-                    {fmtEur(gridCostEur, "-")}
-                  </strong>
-                  <small className="em-econ-sub">
-                    {gridImportKwh != null ? `${gridImportKwh.toFixed(2).replace(".", ",")} kWh prelevati` : "—"}
-                  </small>
-                </div>
-              </div>
-            </div>
-          </div>,
+                  <div className="em-econ-grid em-econ-grid-2">
+                    <div className="em-econ-tile em-econ-hero">
+                      <span className="em-econ-k">Risparmio totale oggi</span>
+                      <strong className="em-econ-v mono" style={{ color: "#10f5a0" }}>
+                        {todaySavingsEur != null ? (
+                          <AnimatedNumber value={todaySavingsEur} decimals={2} prefix="+" suffix=" €" />
+                        ) : (
+                          fmtEur(todaySavingsEur, "+")
+                        )}
+                      </strong>
+                      <small className="em-econ-sub">Beneficio FV + Batteria</small>
+                    </div>
+                    <div className="em-econ-tile">
+                      <span className="em-econ-k">Spesa evitata (Autoconsumo)</span>
+                      <strong className="em-econ-v mono" style={{ color: "var(--accent-teal)" }}>
+                        {avoidedCostEur != null ? (
+                          <AnimatedNumber value={avoidedCostEur} decimals={2} prefix="+" suffix=" €" />
+                        ) : (
+                          fmtEur(avoidedCostEur, "+")
+                        )}
+                      </strong>
+                      <small className="em-econ-sub">
+                        {selfProducedKwh != null ? `${selfProducedKwh.toFixed(2).replace(".", ",")} kWh coperti` : "—"}
+                      </small>
+                    </div>
+                    <div className="em-econ-tile">
+                      <span className="em-econ-k">Ricavo immissione (SSP)</span>
+                      <strong className="em-econ-v mono" style={{ color: "#38bdf8" }}>
+                        {exportRevenueEur != null ? (
+                          <AnimatedNumber value={exportRevenueEur} decimals={2} prefix="+" suffix=" €" />
+                        ) : (
+                          fmtEur(exportRevenueEur, "+")
+                        )}
+                      </strong>
+                      <small className="em-econ-sub">
+                        {gridExportKwh != null ? `${gridExportKwh.toFixed(2).replace(".", ",")} kWh immessi` : "—"}
+                      </small>
+                    </div>
+                    <div className="em-econ-tile">
+                      <span className="em-econ-k">Costo prelievo rete</span>
+                      <strong className="em-econ-v mono" style={{ color: "#fb7185" }}>
+                        {gridCostEur != null ? (
+                          <AnimatedNumber value={gridCostEur} decimals={2} prefix="-" suffix=" €" />
+                        ) : (
+                          fmtEur(gridCostEur, "-")
+                        )}
+                      </strong>
+                      <small className="em-econ-sub">
+                        {gridImportKwh != null ? `${gridImportKwh.toFixed(2).replace(".", ",")} kWh prelevati` : "—"}
+                      </small>
+                    </div>
+                  </div>
+
+                  <div style={{ marginTop: 14, paddingTop: 12, borderTop: "1px solid var(--border-subtle)" }}>
+                    <ActivityRingsCard
+                      title="Efficienza energetica oggi"
+                      rings={[
+                        { label: "Autoconsumo", valuePct: selfConsumptionPct ?? null, color: "var(--pv-color)" },
+                        { label: "Autosufficienza", valuePct: selfSufficiencyPct ?? null, color: "var(--accent-teal)" },
+                        { label: "SOC Batteria", valuePct: flow.soc ?? null, color: "var(--battery-color)" },
+                      ]}
+                    />
+                  </div>
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>,
           document.body
         )}
     </div>

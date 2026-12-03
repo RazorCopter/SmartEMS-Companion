@@ -1,13 +1,16 @@
 import { useEffect, useState } from "react";
 import { BatteryCharging, Home, PlugZap, Sun } from "lucide-react";
+import { motion } from "motion/react";
 import { apiFetch } from "../../lib/api";
 import { fmtKwh, fmtNum, fmtPct } from "../../lib/format";
+import { springGentle, tactileHover } from "../../lib/motionPresets";
 import {
   formatDeltaYesterdayPct,
   type DailyKpiViewModel,
   type SparkPoint,
 } from "../../viewmodels/dashboardViewModel";
 import { HelpTip } from "../HelpTip";
+import { AnimatedNumber } from "./AnimatedNumber";
 
 interface Props {
   kpis: DailyKpiViewModel;
@@ -213,11 +216,17 @@ export function EmeraldKpiSection({ kpis, battPowerW, formulas, section = "all" 
           </div>
 
           <div className="em-kpi-huge mono" style={{ color: kpis.pvNotCalculable ? "var(--missing-grey)" : "var(--pv-color)" }}>
-            {kpis.pvNotCalculable ? "Non calc." : fmtPct(kpis.selfConsumptionPct)}
+            {kpis.pvNotCalculable ? "Non calc." : <AnimatedNumber value={kpis.selfConsumptionPct} decimals={0} suffix="%" />}
           </div>
 
           <div className="em-thick-bar" aria-hidden="true">
-            <div className="em-thick-bar-fill" style={{ width: `${scClamped}%`, background: "var(--pv-color)" }} />
+            <motion.div
+              className="em-thick-bar-fill"
+              initial={{ width: 0 }}
+              animate={{ width: `${scClamped}%` }}
+              transition={springGentle}
+              style={{ background: "var(--pv-color)" }}
+            />
           </div>
 
           <p className="em-kpi-explain">
@@ -249,11 +258,17 @@ export function EmeraldKpiSection({ kpis, battPowerW, formulas, section = "all" 
           </div>
 
           <div className="em-kpi-huge mono" style={{ color: kpis.loadNotCalculable ? "var(--missing-grey)" : "var(--accent-teal)" }}>
-            {kpis.loadNotCalculable ? "Non calc." : fmtPct(kpis.selfSufficiencyPct)}
+            {kpis.loadNotCalculable ? "Non calc." : <AnimatedNumber value={kpis.selfSufficiencyPct} decimals={0} suffix="%" />}
           </div>
 
           <div className="em-thick-bar" aria-hidden="true">
-            <div className="em-thick-bar-fill" style={{ width: `${ssClamped}%`, background: "var(--accent-teal)" }} />
+            <motion.div
+              className="em-thick-bar-fill"
+              initial={{ width: 0 }}
+              animate={{ width: `${ssClamped}%` }}
+              transition={springGentle}
+              style={{ background: "var(--accent-teal)" }}
+            />
           </div>
 
           <p className="em-kpi-explain">
@@ -285,7 +300,7 @@ export function EmeraldKpiSection({ kpis, battPowerW, formulas, section = "all" 
 
           <div className="em-batt-hero-line">
             <div className="em-kpi-huge mono" style={{ color: "var(--battery-color)" }}>
-              {kpis.socPct != null ? fmtPct(kpis.socPct) : "N/D"}
+              {kpis.socPct != null ? <AnimatedNumber value={kpis.socPct} decimals={0} suffix="%" /> : "N/D"}
             </div>
             <SegmentedBatteryGraphic socPct={kpis.socPct} />
           </div>
@@ -308,7 +323,7 @@ export function EmeraldKpiSection({ kpis, battPowerW, formulas, section = "all" 
       {/* ROW 3: 4 SECONDARY DAILY TOTALS WITH AUTHENTIC CONTINUOUS SPARKLINES */}
       {showDaily && (
       <section className="em-kpi-row-secondary" aria-label="Totali giornalieri con andamento continuo">
-        <article className="em-card em-kpi-spark-card">
+        <motion.article className="em-card em-kpi-spark-card" whileHover={tactileHover}>
           <div className="em-spark-head">
             <span className="em-spark-label label-with-tip">
               <Sun size={15} style={{ color: "var(--pv-color)" }} aria-hidden="true" />
@@ -328,9 +343,9 @@ export function EmeraldKpiSection({ kpis, battPowerW, formulas, section = "all" 
           </div>
           <ContinuousSparkline id="pv" points={kpis.sparks.pv} color="var(--pv-color)" />
           <div className="em-spark-foot">{kwhYesterdayCopy(kpis.pvKwh, kpis.yesterday.pvKwh, kpis.yesterdayAvailable)}</div>
-        </article>
+        </motion.article>
 
-        <article className="em-card em-kpi-spark-card">
+        <motion.article className="em-card em-kpi-spark-card" whileHover={tactileHover}>
           <div className="em-spark-head">
             <span className="em-spark-label label-with-tip">
               <Home size={15} style={{ color: "var(--home-color)" }} aria-hidden="true" />
@@ -350,9 +365,9 @@ export function EmeraldKpiSection({ kpis, battPowerW, formulas, section = "all" 
           </div>
           <ContinuousSparkline id="load" points={kpis.sparks.load} color="var(--home-color)" />
           <div className="em-spark-foot">{kwhYesterdayCopy(kpis.loadKwh, kpis.yesterday.loadKwh, kpis.yesterdayAvailable)}</div>
-        </article>
+        </motion.article>
 
-        <article className="em-card em-kpi-spark-card">
+        <motion.article className="em-card em-kpi-spark-card" whileHover={tactileHover}>
           <div className="em-spark-head">
             <span className="em-spark-label label-with-tip">
               <PlugZap size={15} style={{ color: "var(--grid-color)" }} aria-hidden="true" />
@@ -376,9 +391,9 @@ export function EmeraldKpiSection({ kpis, battPowerW, formulas, section = "all" 
           <div className="em-spark-foot">
             {kwhYesterdayCopy(kpis.gridImportKwh, kpis.yesterday.gridImportKwh, kpis.yesterdayAvailable)}
           </div>
-        </article>
+        </motion.article>
 
-        <article className="em-card em-kpi-spark-card">
+        <motion.article className="em-card em-kpi-spark-card" whileHover={tactileHover}>
           <div className="em-spark-head">
             <span className="em-spark-label label-with-tip">
               <BatteryCharging size={15} style={{ color: "var(--battery-color)" }} aria-hidden="true" />
@@ -402,7 +417,7 @@ export function EmeraldKpiSection({ kpis, battPowerW, formulas, section = "all" 
           <div className="em-spark-foot">
             {kwhYesterdayCopy(kpis.batteryChargeKwh, kpis.yesterday.batteryChargeKwh, kpis.yesterdayAvailable)}
           </div>
-        </article>
+        </motion.article>
       </section>
       )}
     </div>

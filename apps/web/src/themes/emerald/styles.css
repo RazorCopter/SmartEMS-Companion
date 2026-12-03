@@ -2509,3 +2509,258 @@
     animation: none;
   }
 }
+
+
+/* =========================================================================
+   MOTION + KOKONUT UI ENHANCEMENTS (Activity Rings, Status Island, Hold CTA,
+   Uptime Card, Shared Layout Active Pills)
+   ========================================================================= */
+
+.em-nav-item {
+  position: relative;
+}
+
+.em-nav-active-bg {
+  position: absolute;
+  inset: 0;
+  border-radius: 10px;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(16, 185, 129, 0.34);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.ems-tab-active-bg {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.38);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.seg-btn-active-bg {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: rgba(16, 185, 129, 0.18);
+  border: 1px solid rgba(16, 185, 129, 0.42);
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* Hold-to-Confirm Button (Kokonut UI) */
+.em-hold-btn {
+  position: relative;
+  overflow: hidden;
+  user-select: none;
+  touch-action: none;
+}
+
+.em-hold-btn-fill {
+  position: absolute;
+  inset: 0;
+  background: rgba(255, 255, 255, 0.22);
+  transform-origin: left center;
+  transform: scaleX(0);
+  pointer-events: none;
+}
+
+.em-hold-btn-content {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Status Island (Kokonut UI) */
+.em-status-island-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.em-status-island-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.em-island-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+}
+
+.em-dot-ok {
+  background: #10b981;
+  box-shadow: 0 0 8px rgba(16, 185, 129, 0.7);
+}
+
+.em-dot-warn {
+  background: #f59e0b;
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.7);
+}
+
+.em-dot-err {
+  background: #ef4444;
+  box-shadow: 0 0 8px rgba(239, 68, 68, 0.7);
+}
+
+.em-status-island-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  min-width: 215px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(10, 18, 28, 0.94);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.45);
+  display: grid;
+  gap: 8px;
+  z-index: 60;
+}
+
+.em-island-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.em-island-k {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+}
+
+.em-island-v {
+  font-size: 12px;
+}
+
+.em-tone-text-ok {
+  color: #34d399;
+}
+
+.em-tone-text-warn {
+  color: #fbbf24;
+}
+
+.em-tone-text-err {
+  color: #fb7185;
+}
+
+/* Activity Rings (Kokonut UI) */
+.em-activity-rings-wrap {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.em-activity-rings-svg {
+  flex-shrink: 0;
+}
+
+.em-activity-rings-legend {
+  display: grid;
+  gap: 8px;
+  flex: 1;
+  min-width: 170px;
+}
+
+.em-activity-ring-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.em-activity-ring-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.em-activity-ring-label {
+  color: var(--text-secondary);
+  flex: 1;
+}
+
+.em-activity-ring-val {
+  font-size: 13px;
+}
+
+/* Uptime Card (Kokonut UI) */
+.em-uptime-card {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+  display: grid;
+  gap: 10px;
+}
+
+.em-uptime-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.em-uptime-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.em-uptime-detail {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.em-uptime-avg {
+  font-size: 11.5px;
+  color: #34d399;
+  font-weight: 600;
+}
+
+.em-uptime-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 5px;
+  height: 36px;
+}
+
+.em-uptime-bar {
+  flex: 1;
+  min-width: 10px;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  transform-origin: bottom center;
+  padding: 0;
+}
+
+.em-uptime-bar.pinned {
+  outline: 1.5px solid rgba(255, 255, 255, 0.7);
+  outline-offset: 1px;
+}

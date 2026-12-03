@@ -3,10 +3,18 @@ import { useQuery } from "@tanstack/react-query";
 import type { EChartsOption } from "echarts";
 import type * as echarts from "echarts";
 import { Download, ImageDown } from "lucide-react";
+import { motion } from "motion/react";
 import { apiFetch, rangeQuery } from "../lib/api";
 import { fmtNum, fmtWatts, strategyLabel, type TimeRange } from "../lib/format";
+import { springSnappy } from "../lib/motionPresets";
 import { EChart } from "../components/EChart";
 import { PageHeader } from "../components/shared/PageHeader";
+import {
+  bklitAreaGradient,
+  bklitAxisLineClean,
+  bklitLineEnhancement,
+  bklitTooltipConfig,
+} from "../lib/bklitChartTheme";
 import { useTheme } from "../theme/useTheme";
 
 const RANGES: Array<{ id: TimeRange; label: string }> = [
@@ -44,11 +52,7 @@ export function HistoryPage() {
     const times = series.map((p) => p.timestamp);
     return {
       tooltip: {
-        trigger: "axis",
-        confine: true,
-        backgroundColor: chartPalette.tooltipBg,
-        borderColor: chartPalette.tooltipBorder,
-        textStyle: { color: chartPalette.textPrimary, fontSize: 12 },
+        ...(bklitTooltipConfig(chartPalette) as Record<string, unknown>),
         formatter: (params: any) => {
           const idx = params?.[0]?.dataIndex;
           const pt = series[idx];
@@ -84,6 +88,7 @@ export function HistoryPage() {
       grid: { top: 54, right: 52, bottom: 52, left: 56 },
       xAxis: {
         type: "category",
+        ...bklitAxisLineClean,
         data: times.map((t) =>
           new Date(t).toLocaleTimeString("it-IT", {
             timeZone: "Europe/Rome",
@@ -98,29 +103,31 @@ export function HistoryPage() {
         {
           type: "value",
           name: "kW",
+          ...bklitAxisLineClean,
           nameTextStyle: { color: chartPalette.axisLabel },
           axisLabel: { color: chartPalette.axisLabel, formatter: (v: number) => `${(v / 1000).toFixed(1)}` },
-          splitLine: { lineStyle: { color: chartPalette.splitLine } },
+          splitLine: { lineStyle: { color: "rgba(148, 163, 184, 0.08)", type: "dashed" } },
         },
         {
           type: "value",
           name: "SOC %",
           min: 0,
           max: 100,
+          ...bklitAxisLineClean,
           nameTextStyle: { color: chartPalette.axisLabel },
           axisLabel: { color: chartPalette.axisLabel, formatter: "{value}%" },
           splitLine: { show: false },
         },
       ],
       series: [
-        { name: "FV", type: "line", showSymbol: false, connectNulls: false, lineStyle: { color: chartPalette.pv, width: 2 }, itemStyle: { color: chartPalette.pv }, areaStyle: { color: chartPalette.pvArea }, data: series.map((p) => p.pv_w) },
-        { name: "Consumo", type: "line", showSymbol: false, connectNulls: false, lineStyle: { color: chartPalette.home, width: 2 }, itemStyle: { color: chartPalette.home }, data: series.map((p) => p.load_w) },
-        { name: "Batteria", type: "line", showSymbol: false, connectNulls: false, lineStyle: { color: chartPalette.battery, width: 2 }, itemStyle: { color: chartPalette.battery }, data: series.map((p) => p.battery_w) },
-        { name: "Rete", type: "line", showSymbol: false, connectNulls: false, lineStyle: { color: chartPalette.grid, width: 1.8 }, itemStyle: { color: chartPalette.grid }, data: series.map((p) => p.grid_w) },
-        { name: "Setpoint ESP (sim.)", type: "line", showSymbol: false, connectNulls: false, lineStyle: { color: chartPalette.shadow, width: 1.6, type: "dashed" }, itemStyle: { color: chartPalette.shadow }, data: series.map((p) => p.simulated_w) },
+        { name: "FV", type: "line", ...bklitLineEnhancement(chartPalette.pv, 0.34), connectNulls: false, lineStyle: { color: chartPalette.pv, width: 2 }, itemStyle: { color: chartPalette.pv }, areaStyle: { color: bklitAreaGradient(chartPalette.pv, 0.28, 0.0) }, data: series.map((p) => p.pv_w) },
+        { name: "Consumo", type: "line", ...bklitLineEnhancement(chartPalette.home, 0.34), connectNulls: false, lineStyle: { color: chartPalette.home, width: 2 }, itemStyle: { color: chartPalette.home }, areaStyle: { color: bklitAreaGradient(chartPalette.home, 0.12, 0.0) }, data: series.map((p) => p.load_w) },
+        { name: "Batteria", type: "line", ...bklitLineEnhancement(chartPalette.battery, 0.34), connectNulls: false, lineStyle: { color: chartPalette.battery, width: 2 }, itemStyle: { color: chartPalette.battery }, areaStyle: { color: bklitAreaGradient(chartPalette.battery, 0.14, 0.0) }, data: series.map((p) => p.battery_w) },
+        { name: "Rete", type: "line", ...bklitLineEnhancement(chartPalette.grid, 0.3), connectNulls: false, lineStyle: { color: chartPalette.grid, width: 1.8 }, itemStyle: { color: chartPalette.grid }, data: series.map((p) => p.grid_w) },
+        { name: "Setpoint ESP (sim.)", type: "line", ...bklitLineEnhancement(chartPalette.shadow, 0.3), connectNulls: false, lineStyle: { color: chartPalette.shadow, width: 1.6, type: "dashed" }, itemStyle: { color: chartPalette.shadow }, data: series.map((p) => p.simulated_w) },
         { name: "Limite Safety Max", type: "line", showSymbol: false, connectNulls: false, lineStyle: { color: chartPalette.safety, width: 1, type: "dotted" }, itemStyle: { color: chartPalette.safety }, data: series.map((p) => p.safety_max_w) },
         { name: "Limite Safety Min", type: "line", showSymbol: false, connectNulls: false, lineStyle: { color: chartPalette.safety, width: 1, type: "dotted" }, itemStyle: { color: chartPalette.safety }, data: series.map((p) => p.safety_min_w) },
-        { name: "SOC", type: "line", yAxisIndex: 1, showSymbol: false, connectNulls: false, lineStyle: { color: chartPalette.soc, width: 2, type: "dashed" }, itemStyle: { color: chartPalette.soc }, data: series.map((p) => p.soc) },
+        { name: "SOC", type: "line", yAxisIndex: 1, ...bklitLineEnhancement(chartPalette.soc, 0.3), connectNulls: false, lineStyle: { color: chartPalette.soc, width: 2, type: "dashed" }, itemStyle: { color: chartPalette.soc }, data: series.map((p) => p.soc) },
       ],
     };
   }, [series, range, chartPalette]);
@@ -149,8 +156,17 @@ export function HistoryPage() {
                 type="button"
                 className={`seg-btn ${range === r.id ? "active" : ""}`}
                 onClick={() => setRange(r.id)}
+                style={{ position: "relative" }}
               >
-                {r.label}
+                {range === r.id && (
+                  <motion.span
+                    layoutId="history-range-pill"
+                    className="seg-btn-active-bg"
+                    transition={springSnappy}
+                    aria-hidden="true"
+                  />
+                )}
+                <span style={{ position: "relative", zIndex: 1 }}>{r.label}</span>
               </button>
             ))}
           </div>

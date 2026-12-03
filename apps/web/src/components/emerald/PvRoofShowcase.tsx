@@ -1,5 +1,6 @@
 import type { TelemetryLive } from "../PowerFlow";
 import { fmtNum } from "../../lib/format";
+import { AnimatedNumber } from "./AnimatedNumber";
 
 interface Props {
   telemetry: TelemetryLive | null;
@@ -84,18 +85,27 @@ export function PvRoofShowcase({ telemetry, pvTodayKwh, deadbandW = 20 }: Props)
   const eastV = !isStale ? (telemetry?.pv2_v ?? null) : null;
   const eastA = !isStale ? (telemetry?.pv2_a ?? null) : null;
 
+  const stringDeadbandW = Math.min(deadbandW, 2);
   const westPos = Math.max(0, westW ?? 0);
   const eastPos = Math.max(0, eastW ?? 0);
   const sumStrings = westPos + eastPos;
-  const westPct = sumStrings > deadbandW ? Math.round((westPos / sumStrings) * 100) : 0;
-  const eastPct = sumStrings > deadbandW ? 100 - westPct : 0;
+  const westPct = sumStrings > stringDeadbandW ? Math.round((westPos / sumStrings) * 100) : 0;
+  const eastPct = sumStrings > stringDeadbandW ? 100 - westPct : 0;
 
-  const westGlow = westPos > deadbandW ? Math.min(1, 0.16 + westPos / 2200) : 0;
-  const eastGlow = eastPos > deadbandW ? Math.min(1, 0.16 + eastPos / 2200) : 0;
+  const westGlow = westPos > stringDeadbandW ? Math.min(1, 0.16 + westPos / 2200) : 0;
+  const eastGlow = eastPos > stringDeadbandW ? Math.min(1, 0.16 + eastPos / 2200) : 0;
 
   const totalFmt = fmtPowerCompact(pvTotal, deadbandW);
-  const westFmt = fmtPowerCompact(westW, deadbandW);
-  const eastFmt = fmtPowerCompact(eastW, deadbandW);
+  const westFmt = fmtPowerCompact(westW, stringDeadbandW);
+  const eastFmt = fmtPowerCompact(eastW, stringDeadbandW);
+
+  const renderAnimatedPower = (w: number | null, fmt: { num: string; unit: string }, db: number) => {
+    if (w == null || !Number.isFinite(w)) return <>{fmt.num}</>;
+    const abs = Math.abs(w);
+    if (abs <= db) return <>0</>;
+    if (abs >= 1000) return <AnimatedNumber value={abs / 1000} decimals={2} />;
+    return <AnimatedNumber value={Math.round(abs)} decimals={0} />;
+  };
 
   return (
     <div className="em-pv-showcase">
@@ -106,7 +116,7 @@ export function PvRoofShowcase({ telemetry, pvTodayKwh, deadbandW = 20 }: Props)
           <div>
             <div className="em-pv-hero-k">Produzione Fotovoltaica</div>
             <div className="em-pv-hero-v em-num-tech">
-              {totalFmt.num}
+              {renderAnimatedPower(pvTotal, totalFmt, deadbandW)}
               {totalFmt.unit && <span className="em-pv-hero-unit"> {totalFmt.unit}</span>}
             </div>
           </div>
@@ -127,10 +137,10 @@ export function PvRoofShowcase({ telemetry, pvTodayKwh, deadbandW = 20 }: Props)
         <div className={`em-pv-callout em-pv-callout-west ${westGlow > 0 ? "active" : ""}`}>
           <div className="em-pv-callout-head">
             <span className="em-pv-dir-pill">OVEST · PV1</span>
-            {sumStrings > deadbandW && <span className="em-pv-share mono">{westPct}%</span>}
+            {sumStrings > stringDeadbandW && <span className="em-pv-share mono">{westPct}%</span>}
           </div>
           <div className="em-pv-callout-val em-num-tech">
-            {westFmt.num}
+            {renderAnimatedPower(westW, westFmt, stringDeadbandW)}
             {westFmt.unit && <span className="em-pv-callout-unit"> {westFmt.unit}</span>}
           </div>
           <div className="em-pv-callout-meta mono">
@@ -145,10 +155,10 @@ export function PvRoofShowcase({ telemetry, pvTodayKwh, deadbandW = 20 }: Props)
         <div className={`em-pv-callout em-pv-callout-east ${eastGlow > 0 ? "active" : ""}`}>
           <div className="em-pv-callout-head">
             <span className="em-pv-dir-pill">EST · PV2</span>
-            {sumStrings > deadbandW && <span className="em-pv-share mono">{eastPct}%</span>}
+            {sumStrings > stringDeadbandW && <span className="em-pv-share mono">{eastPct}%</span>}
           </div>
           <div className="em-pv-callout-val em-num-tech">
-            {eastFmt.num}
+            {renderAnimatedPower(eastW, eastFmt, stringDeadbandW)}
             {eastFmt.unit && <span className="em-pv-callout-unit"> {eastFmt.unit}</span>}
           </div>
           <div className="em-pv-callout-meta mono">

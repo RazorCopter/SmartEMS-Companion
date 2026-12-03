@@ -194,10 +194,18 @@ export function EmeraldDetailDrawer({
             role="dialog"
             aria-modal="true"
             aria-label={title}
-            initial={{ x: 24, opacity: 0 }}
+            initial={{ x: 28, opacity: 0 }}
             animate={{ x: 0, opacity: 1 }}
-            exit={{ x: 24, opacity: 0 }}
-            transition={{ duration: 0.2, ease: "easeOut" }}
+            exit={{ x: 28, opacity: 0 }}
+            transition={{ type: "spring", stiffness: 380, damping: 34, mass: 0.85 }}
+            drag="y"
+            dragConstraints={{ top: 0, bottom: 0 }}
+            dragElastic={{ top: 0, bottom: 0.35 }}
+            onDragEnd={(_, info) => {
+              if (info.offset.y > 110 || info.velocity.y > 500) {
+                onClose();
+              }
+            }}
             onClick={(e) => e.stopPropagation()}
             style={accentColor ? { borderTopColor: accentColor } : undefined}
           >

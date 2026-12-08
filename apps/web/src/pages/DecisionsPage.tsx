@@ -105,6 +105,16 @@ function fmtDayBadge(dayKey: string): string {
 
 const NOISY_SAFETY_EVENT_TYPES = new Set(["POWER_LIMIT", "SOC_LIMIT", "SOC_CEILING"]);
 
+function isFalseHistoricalPowerLimit(ev: any): boolean {
+  if (String(ev?.event_type ?? "") !== "POWER_LIMIT") return false;
+  const detail = String(ev?.detail ?? "");
+  const m = detail.match(/Candidato\s+(-?\d+(?:\.\d+)?)\s*W\s*->\s*Limitato\s+(-?\d+(?:\.\d+)?)\s*W/i);
+  if (!m) return false;
+  const cand = Number(m[1]);
+  const lim = Number(m[2]);
+  return Number.isFinite(cand) && Number.isFinite(lim) && Math.abs(cand - lim) < 5;
+}
+
 function compactStrategyIntervals(raw: any[], compact: boolean): CompactInterval[] {
   if (!raw.length) return [];
   const base: CompactInterval[] = raw.map((iv, idx) => ({
@@ -493,9 +503,13 @@ export function DecisionsPage() {
             <div>
               <h2 className="card-title">Timeline Eventi</h2>
               <p className="card-sub">
-                {hideNoisyEvents
-                  ? `${events.filter((ev) => !NOISY_SAFETY_EVENT_TYPES.has(String(ev.event_type ?? ""))).length} eventi chiave (${events.length} totali)`
-                  : `${events.length} eventi`}
+                {(() => {
+                  const cleanEvents = events.filter((ev) => !isFalseHistoricalPowerLimit(ev));
+                  const keyCount = cleanEvents.filter((ev) => !NOISY_SAFETY_EVENT_TYPES.has(String(ev.event_type ?? ""))).length;
+                  return hideNoisyEvents
+                    ? `${keyCount} eventi chiave (${cleanEvents.length} validi)`
+                    : `${cleanEvents.length} eventi`;
+                })()}
               </p>
             </div>
             <button
@@ -509,9 +523,10 @@ export function DecisionsPage() {
             </button>
           </div>
           {(() => {
+            const cleanEvents = events.filter((ev) => !isFalseHistoricalPowerLimit(ev));
             const visibleList = hideNoisyEvents
-              ? events.filter((ev) => !NOISY_SAFETY_EVENT_TYPES.has(String(ev.event_type ?? "")))
-              : events;
+              ? cleanEvents.filter((ev) => !NOISY_SAFETY_EVENT_TYPES.has(String(ev.event_type ?? "")))
+              : cleanEvents;
             if (visibleList.length === 0) {
               return <p className="card-sub">Nessun evento rilevante nella finestra selezionata.</p>;
             }

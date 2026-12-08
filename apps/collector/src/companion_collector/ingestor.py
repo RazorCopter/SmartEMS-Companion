@@ -976,21 +976,29 @@ class IngestionEngine:
             elif dec.safety_reason == "POWER_LIMIT":
                 cand_w = dec.candidate_w if dec.candidate_w is not None else 0.0
                 lim_w = dec.limited_w if dec.limited_w is not None else 0.0
-                meaningful_clamp = abs(cand_w - lim_w) >= 5.0
+                disp = getattr(dec, "disposition", None) or ""
+                non_safety_disp = disp in {
+                    "NO_PV_SURPLUS",
+                    "PARTIAL_PV_SURPLUS",
+                    "GRID_CHARGE_DISABLED",
+                    "RAMP_OR_DEADBAND",
+                }
+                meaningful_clamp = abs(cand_w - lim_w) >= 5.0 and not non_safety_disp
                 cooldown_ok = (
                     self.state.last_power_limit_emitted_at is None
                     or (ts - self.state.last_power_limit_emitted_at).total_seconds() >= 900
                 )
                 if meaningful_clamp and cooldown_ok:
                     self.state.last_power_limit_emitted_at = ts
+                    disp_suffix = f" · {disp}" if disp else ""
                     await self._emit_event(
                         session,
                         occurred_at=ts,
                         event_type="POWER_LIMIT",
                         severity="warning",
                         title=f"Limite Safety applicato: {dec.safety_reason}",
-                        detail=f"Candidato {dec.candidate_w} W -> Limitato {dec.limited_w} W",
-                        metadata={"seq": dec.seq, "safety_reason": dec.safety_reason},
+                        detail=f"Candidato {dec.candidate_w} W -> Limitato {dec.limited_w} W{disp_suffix}",
+                        metadata={"seq": dec.seq, "safety_reason": dec.safety_reason, "disposition": disp},
                     )
             elif dec.safety_reason == "STALE_TELEMETRY":
                 await self._emit_event(

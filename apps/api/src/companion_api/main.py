@@ -959,6 +959,7 @@ class EmsPolicyUpdateRequest(BaseModel):
     fog_off_ratio_pct: int | None = Field(default=None, ge=10, le=150)
     deadband_w: int | None = Field(default=None, ge=0, le=1000)
     ramp_w_s: int | None = Field(default=None, ge=1, le=20000)
+    export_limit_w: int | None = Field(default=None, ge=0, le=20000)
 
 
 @app.get("/api/v1/ems/policy")

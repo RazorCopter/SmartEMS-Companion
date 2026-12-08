@@ -7,6 +7,7 @@ import {
   Check,
   CloudFog,
   Cpu,
+  PlugZap,
   RotateCcw,
   Send,
   ShieldAlert,
@@ -20,6 +21,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { apiFetch, type AuthUser } from "../lib/api";
 import { springSheet, springSnappy } from "../lib/motionPresets";
 import { HoldToConfirmButton } from "../components/emerald/HoldToConfirmButton";
+import { HelpTip } from "../components/HelpTip";
 import { PageHeader } from "../components/shared/PageHeader";
 
 interface Props {
@@ -55,6 +57,7 @@ interface EmsPolicyForm {
   fog_off_ratio_pct: number;
   deadband_w: number;
   ramp_w_s: number;
+  export_limit_w: number;
 }
 
 type ModePresetId =
@@ -205,6 +208,7 @@ const FIELD_LABELS: Record<keyof EmsPolicyForm, string> = {
   fog_off_ratio_pct: "Soglia sblocco ratio FV (%)",
   deadband_w: "Deadband regolazione (W)",
   ramp_w_s: "Rampa potenza (W/s)",
+  export_limit_w: "Limite immissione in rete (Export Cap)",
 };
 
 const STRATEGY_NAMES = ["Self Use", "Charge First", "Native Inverter", "Safe Mode", "Target SOC", "Maintenance"];
@@ -235,6 +239,8 @@ function formatDiffVal(key: keyof EmsPolicyForm, val: number): string {
       return `${val} W`;
     case "ramp_w_s":
       return `${val} W/s`;
+    case "export_limit_w":
+      return val === 0 ? "Disattivo (0 W)" : `${(val / 1000).toFixed(2).replace(".", ",")} kW (${val} W)`;
     case "surplus_only":
       return val === 1 ? "Solo surplus FV" : "Tutto il FV in batteria";
     case "charge_a":
@@ -290,6 +296,7 @@ function extractForm(pol: Record<string, any>): EmsPolicyForm {
     fog_off_ratio_pct: Number(pol.fog_off_ratio_pct ?? 75),
     deadband_w: Number(pol.deadband_w ?? 20),
     ramp_w_s: Number(pol.ramp_w_s ?? 250),
+    export_limit_w: Number(pol.export_limit_w ?? 3300),
   };
 }
 
@@ -525,9 +532,9 @@ export function EmsSettingsPage({ user }: Props) {
                 {
                   id: "battery" as const,
                   label: "Batteria & Limiti",
-                  sub: `${form.charge_a} A · SOC ${form.summer_soc_min}% / ${form.winter_soc_min}%`,
+                  sub: `${form.charge_a} A · Export ${form.export_limit_w > 0 ? `${(form.export_limit_w / 1000).toFixed(1).replace(".", ",")} kW` : "OFF"}`,
                   icon: Zap,
-                  keys: ["charge_a", "soc_min", "summer_soc_min", "winter_soc_min", "soc_target"],
+                  keys: ["charge_a", "soc_min", "summer_soc_min", "winter_soc_min", "soc_target", "export_limit_w"],
                 },
                 {
                   id: "predictive" as const,
@@ -815,12 +822,19 @@ export function EmsSettingsPage({ user }: Props) {
 
           {/* 2 & 3. AMPERE RICARICA & SOC MINIMO */}
           {activeTab === "battery" && (
+          <>
           <section className="grid-2">
             <article className="card">
               <div className="card-header">
-                <h2 className="card-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <h2 className="card-title label-with-tip" style={{ display: "flex", alignItems: "center", gap: 8 }}>
                   <BatteryCharging size={17} />
                   <span>2. Corrente Massima di Ricarica</span>
+                  <HelpTip
+                    id="tip-ems-charge-a"
+                    title="Corrente Massima di Ricarica (charge_a)"
+                    text="Limita la corrente DC di ricarica verso il pacco batterie (5–50 A). Il tetto in watt viene calcolato dinamicamente sulla tensione reale letta dal BMS (es. 50 A × 51,2 V ≈ 2,56 kW)."
+                    align="left"
+                  />
                 </h2>
                 <span className="chip ok mono">{form.charge_a} A</span>
               </div>
@@ -874,9 +888,15 @@ export function EmsSettingsPage({ user }: Props) {
 
             <article className="card">
               <div className="card-header">
-                <h2 className="card-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <h2 className="card-title label-with-tip" style={{ display: "flex", alignItems: "center", gap: 8 }}>
                   <ShieldAlert size={17} />
                   <span>3. Soglie SOC Minimo (Riserva)</span>
+                  <HelpTip
+                    id="tip-ems-soc-min"
+                    title="Soglie SOC Minimo (Riserva)"
+                    text="Livello di carica minimo sotto il quale l'ESP32 blocca la scarica della batteria per preservarne la salute e mantenere riserva. Con Cambio Stagione Automatico attivo usa soglie distinte Estate / Inverno."
+                    align="right"
+                  />
                 </h2>
                 <span className="chip mono">
                   {form.auto_season === 1 ? `Est ${form.summer_soc_min}% / Inv ${form.winter_soc_min}%` : `${form.soc_min}%`}
@@ -960,6 +980,107 @@ export function EmsSettingsPage({ user }: Props) {
               )}
             </article>
           </section>
+
+          <section className="card" style={{ marginTop: 16 }}>
+            <div className="card-header">
+              <div>
+                <h2 className="card-title label-with-tip" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <PlugZap size={17} style={{ color: "#38bdf8" }} />
+                  <span>4. Limite Immissione in Rete (Export Cap)</span>
+                  <HelpTip
+                    id="tip-ems-export-cap"
+                    title="Limite Immissione in Rete (export_limit_w)"
+                    text="Tetto massimo di potenza cedibile in rete gestito dall'EMS (default 3300 W = 3,30 kW; 0 W disattiva il limite). Finché la batteria ha spazio (SOC < 100%), l'ESP32 alza automaticamente il pavimento di carica a (surplus - export_limit_w) per deviare l'eccesso in accumulo ed evitare di superare la soglia. Quando la batteria raggiunge il 100%, il limite effettivo dipende dal derating export impostato direttamente sull'inverter Afore."
+                    align="left"
+                  />
+                </h2>
+                <p className="card-sub">
+                  Devia in batteria il surplus FV oltre questa soglia per contenere l'immissione in rete (parametro NVS <code>export_limit_w</code>)
+                </p>
+              </div>
+              <span className="chip mono" style={{ color: form.export_limit_w > 0 ? "#38bdf8" : "var(--text-muted)" }}>
+                {form.export_limit_w === 0
+                  ? "Disattivo"
+                  : `${(form.export_limit_w / 1000).toFixed(2).replace(".", ",")} kW`}
+              </span>
+            </div>
+
+            <div className="ems-slider-block">
+              <div className="ems-slider-top">
+                <span className="label-with-tip">
+                  Soglia massima immissione in rete
+                  <HelpTip
+                    id="tip-ems-export-slider"
+                    title="Regolazione Export Cap"
+                    text="Imposta la soglia desiderata in watt (step 100 W sullo slider, oppure valore esatto da 0 a 20000 W nel campo numerico). Valore 0 W = nessun limite lato EMS."
+                    align="left"
+                  />
+                </span>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <strong className="mono" style={{ color: "#38bdf8" }}>
+                    {form.export_limit_w === 0
+                      ? "Disattivo (0 W)"
+                      : `${(form.export_limit_w / 1000).toFixed(2).replace(".", ",")} kW (${form.export_limit_w} W)`}
+                  </strong>
+                  <input
+                    type="number"
+                    aria-label="Limite immissione in rete in Watt"
+                    className="input-field mono"
+                    min={0}
+                    max={20000}
+                    step={50}
+                    disabled={!isAdmin}
+                    value={form.export_limit_w}
+                    onChange={(e) => {
+                      const v = Math.max(0, Math.min(20000, Math.round(Number(e.target.value) || 0)));
+                      updateField("export_limit_w", v);
+                    }}
+                    style={{ width: 92, padding: "4px 8px", textAlign: "right" }}
+                  />
+                </div>
+              </div>
+              <input
+                type="range"
+                className="ems-range"
+                min={0}
+                max={6000}
+                step={100}
+                value={Math.min(6000, form.export_limit_w)}
+                disabled={!isAdmin}
+                onChange={(e) => updateField("export_limit_w", Number(e.target.value))}
+              />
+              <div className="ems-slider-scale mono">
+                <span>0 W (Off)</span>
+                <span>3,0 kW</span>
+                <span>3,3 kW</span>
+                <span>4,5 kW</span>
+                <span>6,0 kW</span>
+              </div>
+            </div>
+
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
+              {[
+                { label: "Disattivo", w: 0 },
+                { label: "3,0 kW", w: 3000 },
+                { label: "3,1 kW", w: 3100 },
+                { label: "3,3 kW", w: 3300 },
+                { label: "4,5 kW", w: 4500 },
+                { label: "6,0 kW", w: 6000 },
+              ].map((preset) => (
+                <button
+                  key={preset.w}
+                  type="button"
+                  disabled={!isAdmin}
+                  className={`btn ${form.export_limit_w === preset.w ? "primary" : ""}`}
+                  style={{ fontSize: 12, padding: "4px 10px" }}
+                  onClick={() => updateField("export_limit_w", preset.w)}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </section>
+          </>
           )}
 
           {/* 4. STRATEGIA STAGIONALITÀ */}

@@ -93,6 +93,16 @@ function fmtDayLabel(dayKey: string): string {
   return itDate;
 }
 
+function fmtDayBadge(dayKey: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dayKey)) return dayKey;
+  const nowKey = fmtDayKey(new Date().toISOString());
+  const yestKey = fmtDayKey(new Date(Date.now() - 86_400_000).toISOString());
+  const [, m, d] = dayKey.split("-");
+  if (dayKey === nowKey) return `Oggi · ${d}/${m}`;
+  if (dayKey === yestKey) return `Ieri · ${d}/${m}`;
+  return `${d}/${m}`;
+}
+
 const NOISY_SAFETY_EVENT_TYPES = new Set(["POWER_LIMIT", "SOC_LIMIT", "SOC_CEILING"]);
 
 function compactStrategyIntervals(raw: any[], compact: boolean): CompactInterval[] {
@@ -306,6 +316,12 @@ export function DecisionsPage() {
                 const isLast = idx === timelineSteps.length - 1;
                 const startHm = fmtClockHm(iv.started_at);
                 const endHm = fmtClockHm(iv.ended_at);
+                const startDayKey = fmtDayKey(iv.started_at);
+                const endDayKey = fmtDayKey(iv.ended_at);
+                const prevDayKey = idx > 0 ? fmtDayKey(timelineSteps[idx - 1].started_at) : null;
+                const isNewDay = idx === 0 || prevDayKey !== startDayKey;
+                const startDayBadge = fmtDayBadge(startDayKey);
+                const endDayBadge = fmtDayBadge(endDayKey);
                 const nodeKey = `${iv.id}-${idx}`;
                 const startMs = Date.parse(iv.started_at);
                 const endMs = isLast ? Number.POSITIVE_INFINITY : Date.parse(iv.ended_at);
@@ -331,12 +347,17 @@ export function DecisionsPage() {
 
                 const cardBody = (
                   <div className="st-card">
-                    <div className="st-time mono">{startHm}</div>
+                    <div className="st-time-row">
+                      <span className="st-time mono">{startHm}</span>
+                      <span className={`st-day-pill mono ${isNewDay ? "new-day" : ""}`}>{startDayBadge}</span>
+                    </div>
                     <div className="st-title">{strategyLabel(iv.strategy)}</div>
                     <div className="st-meta">
                       <span>{fmtDurHm(iv.duration_s)}</span>
                       <span>·</span>
-                      <span className="mono">{startHm}–{isLast ? "ora" : endHm}</span>
+                      <span className="mono">
+                        {startHm}–{isLast ? "ora" : endDayKey !== startDayKey ? `${endDayBadge} ${endHm}` : endHm}
+                      </span>
                     </div>
                     <div className="st-sub">
                       {iv.decision_count.toLocaleString("it-IT")} decisioni

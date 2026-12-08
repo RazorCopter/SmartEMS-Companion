@@ -2897,3 +2897,29 @@
   align-items: center;
   gap: 6px;
 }
+
+
+/* Day badge on Strategy Timeline Cards */
+.st-time-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.st-day-pill {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.7);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.st-day-pill.new-day {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.42);
+  color: #34d399;
+}

@@ -86,6 +86,8 @@ class DeviceRuntimeState:
     last_configured_strategy: str | None = None
     last_safety_reason: str | None = None
     last_soc_limit_emitted_at: datetime | None = None
+    last_power_limit_emitted_at: datetime | None = None
+    last_soc_ceiling_emitted_at: datetime | None = None
     last_ha_online: bool | None = None
     last_esp_online: bool | None = None
     pending_offline_since: datetime | None = None
@@ -947,16 +949,21 @@ class IngestionEngine:
                         metadata={"seq": dec.seq, "safety_reason": dec.safety_reason},
                     )
             elif dec.safety_reason == "SOC_CEILING":
-                await self._emit_event(
-                    session,
-                    occurred_at=ts,
-                    event_type="SOC_CEILING",
-                    severity="info",
-                    title="Batteria piena: SOC_CEILING",
-                    detail=f"SOC {dec.soc}% · Candidato {dec.candidate_w} W -> Simulato {dec.simulated_w} W",
-                    metadata={"seq": dec.seq, "safety_reason": dec.safety_reason},
-                )
-            elif dec.safety_reason in {"POWER_LIMIT", "VOLTAGE_LIMIT"}:
+                if (
+                    self.state.last_soc_ceiling_emitted_at is None
+                    or (ts - self.state.last_soc_ceiling_emitted_at).total_seconds() >= 900
+                ):
+                    self.state.last_soc_ceiling_emitted_at = ts
+                    await self._emit_event(
+                        session,
+                        occurred_at=ts,
+                        event_type="SOC_CEILING",
+                        severity="info",
+                        title="Batteria piena: SOC_CEILING",
+                        detail=f"SOC {dec.soc}% · Candidato {dec.candidate_w} W -> Simulato {dec.simulated_w} W",
+                        metadata={"seq": dec.seq, "safety_reason": dec.safety_reason},
+                    )
+            elif dec.safety_reason == "VOLTAGE_LIMIT":
                 await self._emit_event(
                     session,
                     occurred_at=ts,
@@ -966,6 +973,25 @@ class IngestionEngine:
                     detail=f"Candidato {dec.candidate_w} W -> Limitato {dec.limited_w} W",
                     metadata={"seq": dec.seq, "safety_reason": dec.safety_reason},
                 )
+            elif dec.safety_reason == "POWER_LIMIT":
+                cand_w = dec.candidate_w if dec.candidate_w is not None else 0.0
+                lim_w = dec.limited_w if dec.limited_w is not None else 0.0
+                meaningful_clamp = abs(cand_w - lim_w) >= 5.0
+                cooldown_ok = (
+                    self.state.last_power_limit_emitted_at is None
+                    or (ts - self.state.last_power_limit_emitted_at).total_seconds() >= 900
+                )
+                if meaningful_clamp and cooldown_ok:
+                    self.state.last_power_limit_emitted_at = ts
+                    await self._emit_event(
+                        session,
+                        occurred_at=ts,
+                        event_type="POWER_LIMIT",
+                        severity="warning",
+                        title=f"Limite Safety applicato: {dec.safety_reason}",
+                        detail=f"Candidato {dec.candidate_w} W -> Limitato {dec.limited_w} W",
+                        metadata={"seq": dec.seq, "safety_reason": dec.safety_reason},
+                    )
             elif dec.safety_reason == "STALE_TELEMETRY":
                 await self._emit_event(
                     session,

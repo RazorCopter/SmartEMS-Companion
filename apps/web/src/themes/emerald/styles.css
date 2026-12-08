@@ -2851,3 +2851,49 @@
   color: var(--text-primary);
   border-color: rgba(16, 185, 129, 0.45);
 }
+
+
+/* Collapsible Date Groups in Timeline Eventi */
+.ev-day-groups {
+  display: grid;
+  gap: 8px;
+}
+
+.ev-day-group {
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  overflow: hidden;
+  background: rgba(15, 23, 42, 0.35);
+}
+
+.ev-day-header {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  background: rgba(15, 23, 42, 0.55);
+  border: none;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+
+.ev-day-header:hover {
+  background: rgba(16, 185, 129, 0.08);
+}
+
+.ev-day-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ev-day-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}

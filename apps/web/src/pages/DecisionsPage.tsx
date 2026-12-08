@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import type { EChartsOption } from "echarts";
-import { X } from "lucide-react";
+import { ChevronDown, X } from "lucide-react";
 import { apiFetch } from "../lib/api";
 import { fmtTime, fmtWatts, reasonLabel, strategyLabel, type TimeRange } from "../lib/format";
 import { EChart } from "../components/EChart";
@@ -53,6 +53,47 @@ function fmtClockHm(iso: string): string {
     return "--:--";
   }
 }
+
+function fmtDateTimeShort(iso: string): string {
+  try {
+    const d = new Date(iso);
+    const date = d.toLocaleDateString("it-IT", {
+      timeZone: "Europe/Rome",
+      day: "2-digit",
+      month: "2-digit",
+    });
+    const time = d.toLocaleTimeString("it-IT", {
+      timeZone: "Europe/Rome",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+    return `${date} ${time}`;
+  } catch {
+    return "--/-- --:--:--";
+  }
+}
+
+function fmtDayKey(iso: string): string {
+  try {
+    return new Date(iso).toLocaleDateString("sv-SE", { timeZone: "Europe/Rome" });
+  } catch {
+    return "unknown";
+  }
+}
+
+function fmtDayLabel(dayKey: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dayKey)) return dayKey;
+  const nowKey = fmtDayKey(new Date().toISOString());
+  const yestKey = fmtDayKey(new Date(Date.now() - 86_400_000).toISOString());
+  const [y, m, d] = dayKey.split("-");
+  const itDate = `${d}/${m}/${y}`;
+  if (dayKey === nowKey) return `Oggi · ${itDate}`;
+  if (dayKey === yestKey) return `Ieri · ${itDate}`;
+  return itDate;
+}
+
+const NOISY_SAFETY_EVENT_TYPES = new Set(["POWER_LIMIT", "SOC_LIMIT", "SOC_CEILING"]);
 
 function compactStrategyIntervals(raw: any[], compact: boolean): CompactInterval[] {
   if (!raw.length) return [];
@@ -114,6 +155,8 @@ export function DecisionsPage() {
   const [safetyOnly, setSafetyOnly] = useState(false);
   const [compactTimeline, setCompactTimeline] = useState(true);
   const [showTimelineEvents, setShowTimelineEvents] = useState(true);
+  const [hideNoisyEvents, setHideNoisyEvents] = useState(true);
+  const [openEventDays, setOpenEventDays] = useState<Record<string, boolean>>({});
   const [expandedEventsNode, setExpandedEventsNode] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(() => searchParams.get("id"));
 
@@ -268,6 +311,7 @@ export function DecisionsPage() {
                 const endMs = isLast ? Number.POSITIVE_INFINITY : Date.parse(iv.ended_at);
                 const nodeEvents = showTimelineEvents
                   ? events.filter((ev) => {
+                      if (NOISY_SAFETY_EVENT_TYPES.has(String(ev.event_type ?? ""))) return false;
                       const t = Date.parse(ev.occurred_at);
                       if (!Number.isFinite(t) || !Number.isFinite(startMs)) return false;
                       return t >= startMs && t <= endMs;
@@ -405,8 +449,8 @@ export function DecisionsPage() {
                     className={selectedId === d.id ? "selected" : ""}
                     onClick={() => setSelectedId(d.id)}
                   >
-                    <td data-label="Ora / Seq">
-                      {new Date(d.source_timestamp).toLocaleTimeString("it-IT", { timeZone: "Europe/Rome" })} · #{d.seq}
+                    <td data-label="Ora / Seq" className="mono" style={{ fontSize: 12 }}>
+                      {fmtDateTimeShort(d.source_timestamp)} · #{d.seq}
                     </td>
                     <td data-label="Strategia">{strategyLabel(d.strategy)}</td>
                     <td data-label="Candidato">{fmtWatts(d.candidate_w, "W")}</td>
@@ -425,36 +469,111 @@ export function DecisionsPage() {
 
         <article className="card">
           <div className="card-header">
-            <h2 className="card-title">Timeline Eventi</h2>
-            <span className="card-sub">{events.length} eventi</span>
+            <div>
+              <h2 className="card-title">Timeline Eventi</h2>
+              <p className="card-sub">
+                {hideNoisyEvents
+                  ? `${events.filter((ev) => !NOISY_SAFETY_EVENT_TYPES.has(String(ev.event_type ?? ""))).length} eventi chiave (${events.length} totali)`
+                  : `${events.length} eventi`}
+              </p>
+            </div>
+            <button
+              type="button"
+              className={`btn ${hideNoisyEvents ? "primary" : ""}`}
+              style={{ fontSize: 11.5, padding: "5px 10px" }}
+              onClick={() => setHideNoisyEvents((v) => !v)}
+              title="Nasconde o mostra i micro-eventi ripetitivi (POWER_LIMIT, SOC_LIMIT, SOC_CEILING)"
+            >
+              {hideNoisyEvents ? "Solo eventi chiave" : "Mostra tutti"}
+            </button>
           </div>
-          <div className="table-wrap" style={{ maxHeight: 380 }}>
-            <table className="data-table resp-cards">
-              <thead>
-                <tr>
-                  <th>Ora</th>
-                  <th>Tipo</th>
-                  <th>Dettaglio</th>
-                </tr>
-              </thead>
-              <tbody>
-                {events.map((ev) => (
-                  <tr key={ev.id}>
-                    <td data-label="Ora">{new Date(ev.occurred_at).toLocaleTimeString("it-IT", { timeZone: "Europe/Rome" })}</td>
-                    <td data-label="Tipo">
-                      <span className={`badge ${ev.severity === "warning" ? "safety" : "simulated"}`}>
-                        {ev.event_type}
-                      </span>
-                    </td>
-                    <td data-label="Dettaglio">
-                      <strong>{ev.title}</strong>
-                      {ev.detail && <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{ev.detail}</div>}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          {(() => {
+            const visibleList = hideNoisyEvents
+              ? events.filter((ev) => !NOISY_SAFETY_EVENT_TYPES.has(String(ev.event_type ?? "")))
+              : events;
+            if (visibleList.length === 0) {
+              return <p className="card-sub">Nessun evento rilevante nella finestra selezionata.</p>;
+            }
+            const groups: Array<{ dayKey: string; items: any[] }> = [];
+            for (const ev of visibleList) {
+              const dk = fmtDayKey(ev.occurred_at);
+              const last = groups[groups.length - 1];
+              if (last && last.dayKey === dk) {
+                last.items.push(ev);
+              } else {
+                groups.push({ dayKey: dk, items: [ev] });
+              }
+            }
+            return (
+              <div className="ev-day-groups" style={{ maxHeight: 400, overflowY: "auto" }}>
+                {groups.map((grp, gIdx) => {
+                  const isOpen = openEventDays[grp.dayKey] ?? (gIdx === 0);
+                  const warnCount = grp.items.filter((e) => e.severity === "warning" || e.severity === "error").length;
+                  return (
+                    <div key={grp.dayKey} className="ev-day-group">
+                      <button
+                        type="button"
+                        className="ev-day-header"
+                        aria-expanded={isOpen}
+                        onClick={() =>
+                          setOpenEventDays((prev) => ({
+                            ...prev,
+                            [grp.dayKey]: !isOpen,
+                          }))
+                        }
+                      >
+                        <span className="ev-day-title">
+                          <ChevronDown
+                            size={15}
+                            style={{
+                              transform: isOpen ? "rotate(0deg)" : "rotate(-90deg)",
+                              transition: "transform 160ms ease",
+                            }}
+                          />
+                          <span>{fmtDayLabel(grp.dayKey)}</span>
+                        </span>
+                        <span className="ev-day-badges">
+                          {warnCount > 0 && <span className="badge safety">{warnCount} avvisi</span>}
+                          <span className="badge simulated">{grp.items.length} eventi</span>
+                        </span>
+                      </button>
+                      {isOpen && (
+                        <div className="table-wrap">
+                          <table className="data-table resp-cards">
+                            <thead>
+                              <tr>
+                                <th>Ora</th>
+                                <th>Tipo</th>
+                                <th>Dettaglio</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {grp.items.map((ev) => (
+                                <tr key={ev.id}>
+                                  <td data-label="Ora" className="mono">
+                                    {new Date(ev.occurred_at).toLocaleTimeString("it-IT", { timeZone: "Europe/Rome" })}
+                                  </td>
+                                  <td data-label="Tipo">
+                                    <span className={`badge ${ev.severity === "warning" || ev.severity === "error" ? "safety" : "simulated"}`}>
+                                      {ev.event_type}
+                                    </span>
+                                  </td>
+                                  <td data-label="Dettaglio">
+                                    <strong>{ev.title}</strong>
+                                    {ev.detail && <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{ev.detail}</div>}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })()}
         </article>
       </section>
 

@@ -218,6 +218,7 @@ export function DecisionsPage() {
         top: 0,
         textStyle: { color: chartPalette.textSecondary, fontSize: 11 },
         selected: {
+          "Candidato": false,
           "Envelope Max": false,
           "Envelope Min": false,
         },

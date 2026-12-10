@@ -4,7 +4,7 @@
 
 **Emerald Control — Real-Time Energy Monitor, Analytics & Remote Control Dashboard for SmartEMS-ESP32**
 
-[![Version](https://img.shields.io/badge/version-v1.4.1-00d4aa?style=for-the-badge)](https://github.com/RazorCopter/SmartEMS-Companion)
+[![Version](https://img.shields.io/badge/version-v1.4.2-00d4aa?style=for-the-badge)](https://github.com/RazorCopter/SmartEMS-Companion)
 [![Frontend](https://img.shields.io/badge/React%2018-TypeScript%20%2B%20Vite-38bdf8?style=for-the-badge&logo=react&logoColor=white)](#tech-stack)
 [![Backend](https://img.shields.io/badge/FastAPI-Python%203.11-10b981?style=for-the-badge&logo=fastapi&logoColor=white)](#tech-stack)
 [![Firmware](https://img.shields.io/badge/ESP32-SmartEMS--ESP32%20v5.2.7-f59e0b?style=for-the-badge)](https://github.com/RazorCopter/SmartEMS-ESP32)

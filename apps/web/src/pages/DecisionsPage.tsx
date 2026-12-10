@@ -214,8 +214,16 @@ export function DecisionsPage() {
   const chartOption: EChartsOption = useMemo(() => {
     return {
       tooltip: bklitTooltipConfig(chartPalette),
-      legend: { top: 0, textStyle: { color: chartPalette.textSecondary, fontSize: 11 } },
-      grid: { top: 52, right: 20, bottom: 34, left: 52 },
+      legend: {
+        top: 0,
+        textStyle: { color: chartPalette.textSecondary, fontSize: 11 },
+        selected: {
+          "Envelope Max": false,
+          "Envelope Min": false,
+        },
+      },
+      dataZoom: [{ type: "inside", start: 0, end: 100 }],
+      grid: { top: 44, right: 20, bottom: 32, left: 58 },
       xAxis: {
         type: "category",
         ...bklitAxisLineClean,
@@ -225,8 +233,13 @@ export function DecisionsPage() {
       yAxis: {
         type: "value",
         name: "W",
+        scale: true,
         ...bklitAxisLineClean,
-        axisLabel: { color: chartPalette.axisLabel, fontSize: 10 },
+        axisLabel: {
+          color: chartPalette.axisLabel,
+          fontSize: 10,
+          formatter: (v: number) => (Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(1)}k` : `${Math.round(v)} W`),
+        },
         splitLine: { lineStyle: { color: "rgba(148, 163, 184, 0.08)", type: "dashed" } },
       },
       series: [
@@ -453,7 +466,7 @@ export function DecisionsPage() {
         <div className="card-header">
           <h2 className="card-title">Candidato vs Safety-Limited vs Setpoint Simulato vs Reale</h2>
         </div>
-        <EChart option={chartOption} height={260} ariaLabel="Grafico decisioni EMS e envelope Safety" />
+        <EChart option={chartOption} height={300} ariaLabel="Grafico decisioni EMS e envelope Safety" />
       </section>
 
       <section className="grid-2">

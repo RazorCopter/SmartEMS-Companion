@@ -990,7 +990,7 @@ export function EmsSettingsPage({ user }: Props) {
                   <HelpTip
                     id="tip-ems-export-cap"
                     title="Limite Immissione in Rete (export_limit_w)"
-                    text="Tetto massimo di potenza cedibile in rete gestito dall'EMS (default 3300 W = 3,30 kW; 0 W disattiva il limite). Finché la batteria ha spazio (SOC < 100%), l'ESP32 alza automaticamente il pavimento di carica a (surplus - export_limit_w) per deviare l'eccesso in accumulo ed evitare di superare la soglia. Quando la batteria raggiunge il 100%, il limite effettivo dipende dal derating export impostato direttamente sull'inverter Afore."
+                    text="Tetto massimo di potenza cedibile in rete (default 3300 W = 3,30 kW; 0 W disattiva il limite lato EMS). L'ESP32 sincronizza questo valore in modalità read-before-write anche sul registro hardware dell'inverter (0x07FE, 0–5000 W), garantendo il rispetto del cap sia durante la carica che a batteria piena (SOC 100%)."
                     align="left"
                   />
                 </h2>

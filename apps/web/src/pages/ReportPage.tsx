@@ -40,7 +40,7 @@ export function ReportPage() {
     <>
       <PageHeader
         title="Report & Esportazioni"
-        subtitle="Riepilogo energetico, KPI, strategie, confronto SEM/ESP e qualità sistema"
+        subtitle="Riepilogo energetico, KPI, strategie, Safety e qualità sistema"
         actions={
           <>
             <div className="seg-group">
@@ -91,8 +91,7 @@ export function ReportPage() {
           </article>
 
           <article className="card">
-            <div className="card-header"><h2 className="card-title">Confronto SEM/ESP, Safety &amp; Qualità</h2></div>
-            <div className="kv-row"><span className="kv-label">Concordanza SEM / ESP</span><span className="kv-val">{fmtPct(cmp.concordance_pct)}</span></div>
+            <div className="card-header"><h2 className="card-title">Safety &amp; Qualità Sistema</h2></div>
             <div className="kv-row"><span className="kv-label">Decisioni divergenti</span><span className="kv-val">{cmp.divergent_points ?? 0} / {cmp.comparable_points ?? 0}</span></div>
             <div className="kv-row"><span className="kv-label">Interventi Safety</span><span className="kv-val">{ems.safety_interventions ?? 0}</span></div>
             <div className="kv-row"><span className="kv-label">Disponibilità telemetria</span><span className="kv-val">{fmtPct(dq.availability_pct)}</span></div>

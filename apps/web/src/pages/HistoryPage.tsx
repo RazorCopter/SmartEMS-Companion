@@ -70,8 +70,7 @@ export function HistoryPage() {
             `<span style="color:${chartPalette.battery}">Batteria:</span> <b>${fmtWatts(pt.battery_w)}${battDir}</b>`,
             `<span style="color:${chartPalette.grid}">Rete:</span> <b>${fmtWatts(pt.grid_w)}${gridDir}</b>`,
             `Strategia: <b>${strategyLabel(pt.strategy)}</b>`,
-            `Setpoint ESP: <b>${fmtWatts(pt.simulated_w)} (simulato)</b>`,
-            `Decisione SEM: <b>${pt.sem_decision ?? "Non disponibile"}</b>`,
+            `Setpoint ESP: <b>${fmtWatts(pt.simulated_w)}</b>`,
             `Safety: <b>${pt.safety_reason && pt.safety_reason !== "NONE" ? pt.safety_reason : "Nessuna limitazione"}</b>`,
             `Modalità: <b>SHADOW</b> · Qualità: <b>${pt.quality === "valid" ? "valida" : "dato mancante"}</b>`,
           ].join("<br/>");

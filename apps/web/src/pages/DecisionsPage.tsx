@@ -3,7 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import type { EChartsOption } from "echarts";
 import { ChevronDown, X } from "lucide-react";
-import { apiFetch } from "../lib/api";
+import { apiFetch, rangeQuery } from "../lib/api";
 import { fmtTime, fmtWatts, reasonLabel, strategyLabel, type TimeRange } from "../lib/format";
 import { EChart } from "../components/EChart";
 import { PageHeader } from "../components/shared/PageHeader";
@@ -23,6 +23,14 @@ const STRATEGY_COLORS: Record<string, { bg: string; fg: string; ring: string }> 
   NATIVE_INVERTER: { bg: "rgba(100, 116, 139, 0.2)", fg: "#cbd5e1", ring: "#94a3b8" },
   SAFE_MODE: { bg: "rgba(239, 68, 68, 0.18)", fg: "#f87171", ring: "#ef4444" },
 };
+
+const DECISION_RANGES = [
+  ["today", "Oggi"],
+  ["yesterday", "Ieri"],
+  ["3d", "3g"],
+  ["7d", "7g"],
+  ["custom", "Custom"],
+] as const;
 
 interface CompactInterval {
   id: string;
@@ -143,6 +151,12 @@ export function DecisionsPage() {
   const { chartPalette } = useTheme();
   const [searchParams] = useSearchParams();
   const [range, setRange] = useState<TimeRange>("today");
+  const [editCustom, setEditCustom] = useState(false);
+  const [customStart, setCustomStart] = useState("");
+  const [customEnd, setCustomEnd] = useState("");
+  const [appliedDates, setAppliedDates] = useState({ start: "", end: "" });
+  const windowQuery = rangeQuery(range, appliedDates.start, appliedDates.end);
+  const validCustom = Date.parse(customStart) < Date.parse(customEnd);
   const [strategyFilter, setStrategyFilter] = useState<string>("");
   const [safetyOnly, setSafetyOnly] = useState(false);
   const [hideNoisyEvents, setHideNoisyEvents] = useState(true);
@@ -150,9 +164,10 @@ export function DecisionsPage() {
   const [selectedId, setSelectedId] = useState<string | null>(() => searchParams.get("id"));
 
   const decQuery = useQuery({
-    queryKey: ["decisions", range, strategyFilter, safetyOnly],
+    queryKey: ["decisions", windowQuery, strategyFilter, safetyOnly],
     queryFn: () => {
-      const p = new URLSearchParams({ range, limit: "250" });
+      const p = new URLSearchParams(windowQuery);
+      p.set("limit", "250");
       if (strategyFilter) p.set("strategy", strategyFilter);
       if (safetyOnly) p.set("safety_only", "true");
       return apiFetch<any>(`/api/v1/decisions?${p.toString()}`);
@@ -161,8 +176,8 @@ export function DecisionsPage() {
   });
 
   const evQuery = useQuery({
-    queryKey: ["events", range],
-    queryFn: () => apiFetch<any>(`/api/v1/events?range=${range}&limit=100`),
+    queryKey: ["events", windowQuery],
+    queryFn: () => apiFetch<any>(`/api/v1/events?${windowQuery}&limit=100`),
     refetchInterval: 10000,
   });
 
@@ -258,16 +273,52 @@ export function DecisionsPage() {
               Solo Safety
             </button>
             <div className="seg-group">
-              {(["today", "yesterday", "7d"] as TimeRange[]).map((r) => (
-                <button key={r} type="button" className={`seg-btn ${range === r ? "active" : ""}`} onClick={() => setRange(r)}>
-                  {r === "today" ? "Oggi" : r === "yesterday" ? "Ieri" : "7g"}
-                </button>
-              ))}
+              {DECISION_RANGES.map(([value, label]) => {
+                const active = value === (editCustom ? "custom" : range);
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    className={`seg-btn ${active ? "active" : ""}`}
+                    aria-pressed={active}
+                    onClick={() => {
+                      setEditCustom(value === "custom");
+                      if (value !== "custom") setRange(value);
+                    }}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
             </div>
           </>
         }
       />
 
+
+      {editCustom && (
+        <form
+          className="card"
+          style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "end" }}
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!validCustom) return;
+            setAppliedDates({ start: customStart, end: customEnd });
+            setRange("custom");
+          }}
+        >
+          <label style={{ display: "grid", gap: 4 }}>
+            Inizio
+            <input type="datetime-local" className="input-field" value={customStart} onChange={(event) => setCustomStart(event.target.value)} required />
+          </label>
+          <label style={{ display: "grid", gap: 4 }}>
+            Fine
+            <input type="datetime-local" className="input-field" value={customEnd} onChange={(event) => setCustomEnd(event.target.value)} required />
+          </label>
+          <button type="submit" className="btn primary" disabled={!validCustom}>Applica</button>
+          {customStart && customEnd && !validCustom && <p className="card-sub" role="status">La fine deve essere successiva all’inizio.</p>}
+        </form>
+      )}
 
       <section className="card">
         <div className="card-header">

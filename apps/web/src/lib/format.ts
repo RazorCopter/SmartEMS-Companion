@@ -1,4 +1,4 @@
-export type TimeRange = "today" | "yesterday" | "7d" | "30d" | "12m" | "custom";
+export type TimeRange = "today" | "yesterday" | "3d" | "7d" | "30d" | "12m" | "custom";
 
 export function fmtWatts(w: number | null | undefined, unit: "W" | "kW" = "kW"): string {
   if (w == null || !Number.isFinite(w)) return "Non disponibile";

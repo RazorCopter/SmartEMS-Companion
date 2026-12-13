@@ -218,6 +218,8 @@ def resolve_window(
     if range_name == "yesterday":
         y_start = (local_now.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=1)).astimezone(timezone.utc)
         return y_start, today_start, "1m"
+    if range_name == "3d":
+        return now - timedelta(days=3), now, "15m"
     if range_name == "7d":
         return now - timedelta(days=7), now, "15m"
     if range_name == "30d":

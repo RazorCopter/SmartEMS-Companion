@@ -503,7 +503,7 @@ async def history(
 @app.get("/api/v1/decisions")
 async def decisions(
     request: Request,
-    range: str = Query(default="today", pattern="^(today|yesterday|7d|30d|12m|custom)$"),
+    range: str = Query(default="today", pattern="^(today|yesterday|3d|7d|30d|12m|custom)$"),
     start: str | None = None,
     end: str | None = None,
     strategy: str | None = None,
@@ -599,7 +599,7 @@ async def decision_detail(
 @app.get("/api/v1/events")
 async def events(
     request: Request,
-    range: str = Query(default="today", pattern="^(today|yesterday|7d|30d|12m|custom)$"),
+    range: str = Query(default="today", pattern="^(today|yesterday|3d|7d|30d|12m|custom)$"),
     start: str | None = None,
     end: str | None = None,
     event_type: str | None = None,

@@ -74,6 +74,7 @@ from .queries import (
     query_comparison_summary,
     query_coverage_summary,
     query_decisions_and_intervals,
+    query_native_transitions,
     query_energy_kpi,
     query_history,
     resolve_window,
@@ -514,7 +515,7 @@ async def decisions(
 ) -> dict[str, Any]:
     cfg: ApiSettings = request.app.state.settings
     s, e, _ = resolve_window(range, tz_name=cfg.companion_timezone, start_iso=start, end_iso=end)
-    return await query_decisions_and_intervals(
+    result = await query_decisions_and_intervals(
         db,
         cfg.device_id,
         s,
@@ -524,6 +525,10 @@ async def decisions(
         limit=limit,
         offset=offset,
     )
+    mqtt_config = await db.get(CompanionSetting, "mqtt_config")
+    base_topic = _merge_mqtt_config(cfg, mqtt_config.value_json if mqtt_config else None)["base_topic"]
+    result["native_transitions"] = await query_native_transitions(db, f"{base_topic}/system/manual", s, e)
+    return result
 
 
 @app.get("/api/v1/decisions/{decision_id}")

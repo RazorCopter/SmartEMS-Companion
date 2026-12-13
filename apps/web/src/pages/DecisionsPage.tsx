@@ -31,11 +31,11 @@ interface CompactInterval {
   ended_at: string;
   duration_s: number;
   decision_count: number;
-  absorbedCount: number;
 }
 
 function fmtDurHm(seconds: number): string {
-  const mins = Math.max(1, Math.round(seconds / 60));
+  if (seconds < 60) return `${Math.max(0, Math.round(seconds))} s`;
+  const mins = Math.round(seconds / 60);
   if (mins < 60) return `${mins} min`;
   const h = Math.floor(mins / 60);
   const m = mins % 60;
@@ -115,56 +115,28 @@ function isFalseHistoricalPowerLimit(ev: any): boolean {
   return Number.isFinite(cand) && Number.isFinite(lim) && Math.abs(cand - lim) < 5;
 }
 
-function compactStrategyIntervals(raw: any[], compact: boolean): CompactInterval[] {
-  if (!raw.length) return [];
-  const base: CompactInterval[] = raw.map((iv, idx) => ({
-    id: String(iv.id ?? idx),
-    strategy: String(iv.strategy ?? "NATIVE_INVERTER"),
-    started_at: String(iv.started_at ?? ""),
-    ended_at: String(iv.ended_at ?? ""),
-    duration_s: Number(iv.duration_s ?? 0),
-    decision_count: Number(iv.decision_count ?? 0),
-    absorbedCount: 0,
-  }));
-  if (!compact) return base;
-
-  // 1. Merge consecutive intervals with the same strategy
-  const mergeSame = (list: CompactInterval[]): CompactInterval[] => {
-    const out: CompactInterval[] = [];
-    for (const item of list) {
-      const prev = out[out.length - 1];
-      if (prev && prev.strategy === item.strategy) {
-        prev.ended_at = item.ended_at || prev.ended_at;
-        prev.duration_s += item.duration_s;
-        prev.decision_count += item.decision_count;
-        prev.absorbedCount += item.absorbedCount + 1;
-      } else {
-        out.push({ ...item });
+function mergeStrategyIntervals(raw: any[]): CompactInterval[] {
+  const phases: CompactInterval[] = [];
+  for (const interval of [...raw].sort((a, b) => Date.parse(a.started_at) - Date.parse(b.started_at))) {
+    const previous = phases[phases.length - 1];
+    if (previous?.strategy === interval.strategy) {
+      if (Date.parse(interval.ended_at) > Date.parse(previous.ended_at)) {
+        previous.ended_at = interval.ended_at;
       }
+      previous.duration_s = (Date.parse(previous.ended_at) - Date.parse(previous.started_at)) / 1000;
+      previous.decision_count += interval.decision_count;
+    } else {
+      phases.push({
+        id: String(interval.id),
+        strategy: interval.strategy,
+        started_at: interval.started_at,
+        ended_at: interval.ended_at,
+        duration_s: interval.duration_s,
+        decision_count: interval.decision_count,
+      });
     }
-    return out;
-  };
-
-  let merged = mergeSame(base);
-  // 2. Absorb short transient blips (< 120s) into neighbors when surrounded by longer spans
-  if (merged.length > 2) {
-    const filtered: CompactInterval[] = [];
-    for (let i = 0; i < merged.length; i++) {
-      const cur = merged[i];
-      const isShort = cur.duration_s < 120;
-      if (isShort && filtered.length > 0 && i < merged.length - 1) {
-        const prev = filtered[filtered.length - 1];
-        prev.ended_at = cur.ended_at || prev.ended_at;
-        prev.duration_s += cur.duration_s;
-        prev.decision_count += cur.decision_count;
-        prev.absorbedCount += 1 + cur.absorbedCount;
-      } else {
-        filtered.push(cur);
-      }
-    }
-    merged = mergeSame(filtered);
   }
-  return merged;
+  return phases;
 }
 
 export function DecisionsPage() {
@@ -173,11 +145,8 @@ export function DecisionsPage() {
   const [range, setRange] = useState<TimeRange>("today");
   const [strategyFilter, setStrategyFilter] = useState<string>("");
   const [safetyOnly, setSafetyOnly] = useState(false);
-  const [compactTimeline, setCompactTimeline] = useState(true);
-  const [showTimelineEvents, setShowTimelineEvents] = useState(true);
   const [hideNoisyEvents, setHideNoisyEvents] = useState(true);
   const [openEventDays, setOpenEventDays] = useState<Record<string, boolean>>({});
-  const [expandedEventsNode, setExpandedEventsNode] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(() => searchParams.get("id"));
 
   const decQuery = useQuery({
@@ -206,10 +175,12 @@ export function DecisionsPage() {
   const decisions: any[] = [...(decQuery.data?.decisions ?? [])].reverse();
   const intervals: any[] = decQuery.data?.intervals ?? [];
   const timelineSteps = useMemo(
-    () => compactStrategyIntervals(intervals, compactTimeline),
-    [intervals, compactTimeline],
+    () => mergeStrategyIntervals(intervals),
+    [intervals],
   );
   const events: any[] = evQuery.data?.events ?? [];
+  const nativeTransitions: { occurred_at: string; delegated: boolean }[] =
+    decQuery.data?.native_transitions ?? [];
 
   const chartOption: EChartsOption = useMemo(() => {
     return {
@@ -303,30 +274,8 @@ export function DecisionsPage() {
           <div>
             <h2 className="card-title">Timeline Strategie</h2>
             <p className="card-sub">
-              {timelineSteps.length} fasi principali ({intervals.length} intervalli grezzi) · {decQuery.data?.total ?? 0} decisioni
+              {Math.max(0, timelineSteps.length - 1)} cambi di strategia
             </p>
-          </div>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-            {events.length > 0 && (
-              <button
-                type="button"
-                className={`btn ${showTimelineEvents ? "primary" : ""}`}
-                style={{ fontSize: 11.5, padding: "5px 10px" }}
-                onClick={() => setShowTimelineEvents((v) => !v)}
-              >
-                {showTimelineEvents ? `Eventi sulla timeline (${events.length})` : `Mostra eventi (${events.length})`}
-              </button>
-            )}
-            {intervals.length > 0 && (
-              <button
-                type="button"
-                className="btn"
-                style={{ fontSize: 11.5, padding: "5px 10px" }}
-                onClick={() => setCompactTimeline((v) => !v)}
-              >
-                {compactTimeline ? `Mostra tutti (${intervals.length})` : "Compatta micro-transizioni"}
-              </button>
-            )}
           </div>
         </div>
         {timelineSteps.length === 0 ? (
@@ -348,26 +297,46 @@ export function DecisionsPage() {
                 const endDayBadge = fmtDayBadge(endDayKey);
                 const nodeKey = `${iv.id}-${idx}`;
                 const startMs = Date.parse(iv.started_at);
-                const endMs = isLast ? Number.POSITIVE_INFINITY : Date.parse(iv.ended_at);
-                const nodeEvents = showTimelineEvents
-                  ? events.filter((ev) => {
-                      if (NOISY_SAFETY_EVENT_TYPES.has(String(ev.event_type ?? ""))) return false;
-                      const t = Date.parse(ev.occurred_at);
-                      if (!Number.isFinite(t) || !Number.isFinite(startMs)) return false;
-                      return t >= startMs && t <= endMs;
-                    })
-                  : [];
-                const isExpanded = expandedEventsNode === nodeKey;
-                const visibleEvents = isExpanded ? nodeEvents : nodeEvents.slice(0, 4);
-                const hiddenCount = Math.max(0, nodeEvents.length - visibleEvents.length);
-
-                const eventTone = (ev: any) => {
-                  const tp = String(ev.event_type ?? "");
-                  if (ev.severity === "warning" || tp === "ESP_REBOOT" || tp === "HA_OFFLINE") return "warn";
-                  if (tp === "MODE_LIVE_ACTIVE" || tp === "HA_ONLINE") return "ok";
-                  if (tp === "STRATEGY_CHANGE") return "info";
-                  return "neutral";
+                const endMs = isLast ? Infinity : Date.parse(timelineSteps[idx + 1].started_at);
+                const belongsToPhase = (time: string) => {
+                  const ms = Date.parse(time);
+                  return (idx === 0 || ms >= startMs) && ms < endMs;
                 };
+                const nodeEvents = events
+                  .filter((ev) => ev.event_type !== "STRATEGY_CHANGE" &&
+                    !isFalseHistoricalPowerLimit(ev) && belongsToPhase(ev.occurred_at))
+                  .sort((a, b) => Date.parse(a.occurred_at) - Date.parse(b.occurred_at));
+                const nativeEvents = nativeTransitions.filter((ev) => belongsToPhase(ev.occurred_at));
+                const markers = (
+                  <>
+                    {nodeEvents.length > 0 && (
+                      <details className="st-marker">
+                        <summary>{nodeEvents.length} {nodeEvents.length === 1 ? "evento" : "eventi"}</summary>
+                        <ul>
+                          {nodeEvents.map((ev) => (
+                            <li key={ev.id}>
+                              <strong>{fmtDateTimeShort(ev.occurred_at)} · {ev.title}</strong>
+                              {ev.detail && <div>{ev.detail}</div>}
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
+                    )}
+                    {nativeEvents.length > 0 && (
+                      <details className="st-marker">
+                        <summary>{fmtClockHm(nativeEvents[nativeEvents.length - 1].occurred_at)} · {nativeEvents[nativeEvents.length - 1].delegated ? "Nativo" : "Controllo EMS"}</summary>
+                        <ul>
+                          {nativeEvents.map((ev) => (
+                            <li key={ev.occurred_at}>
+                              <strong>{fmtDateTimeShort(ev.occurred_at)}</strong>
+                              <div>{ev.delegated ? "Gestione delegata all’inverter" : "Controllo ripreso dall’EMS"}</div>
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
+                    )}
+                  </>
+                );
 
                 const cardBody = (
                   <div className="st-card">
@@ -375,63 +344,29 @@ export function DecisionsPage() {
                       <span className="st-time mono">{startHm}</span>
                       <span className={`st-day-pill mono ${isNewDay ? "new-day" : ""}`}>{startDayBadge}</span>
                     </div>
-                    <div className="st-title">{strategyLabel(iv.strategy)}</div>
+                    <div className="st-title">{idx === 0 && "Strategia iniziale · "}{strategyLabel(iv.strategy)}</div>
                     <div className="st-meta">
                       <span>{fmtDurHm(iv.duration_s)}</span>
                       <span>·</span>
                       <span className="mono">
-                        {startHm}–{isLast ? "ora" : endDayKey !== startDayKey ? `${endDayBadge} ${endHm}` : endHm}
+                        {startHm}–{endDayKey !== startDayKey ? `${endDayBadge} ${endHm}` : endHm}
                       </span>
                     </div>
                     <div className="st-sub">
                       {iv.decision_count.toLocaleString("it-IT")} decisioni
-                      {iv.absorbedCount > 0 ? ` · ${iv.absorbedCount} brevi transizioni` : ""}
                     </div>
-                    {nodeEvents.length > 0 && (
-                      <div className="st-events-list" aria-label="Eventi nella fase">
-                        {visibleEvents.map((ev) => (
-                          <span
-                            key={ev.id}
-                            className={`st-event-chip st-ev-${eventTone(ev)}`}
-                            title={`${fmtClockHm(ev.occurred_at)} · ${ev.title}${ev.detail ? ` — ${ev.detail}` : ""}`}
-                          >
-                            <span className="st-event-dot" aria-hidden="true" />
-                            <span className="st-event-time mono">{fmtClockHm(ev.occurred_at)}</span>
-                            <span className="st-event-text">{ev.title}</span>
-                          </span>
-                        ))}
-                        {hiddenCount > 0 && (
-                          <button
-                            type="button"
-                            className="st-event-more"
-                            onClick={() => setExpandedEventsNode(nodeKey)}
-                          >
-                            +{hiddenCount} altri
-                          </button>
-                        )}
-                        {isExpanded && nodeEvents.length > 4 && (
-                          <button
-                            type="button"
-                            className="st-event-more"
-                            onClick={() => setExpandedEventsNode(null)}
-                          >
-                            Comprimi
-                          </button>
-                        )}
-                      </div>
-                    )}
                   </div>
                 );
 
                 return (
                   <div
                     key={nodeKey}
-                    className={`st-node ${isTop ? "st-node-top" : "st-node-bottom"} ${isLast ? "st-node-active" : ""}`}
+                    className={`st-node ${isTop ? "st-node-top" : "st-node-bottom"} ${isLast && idx > 0 ? "st-node-active" : ""}`}
                     role="listitem"
-                    style={{ ["--st-color" as string]: col.ring, ["--st-fg" as string]: col.fg }}
+                    style={{ ["--st-color" as string]: idx === 0 ? "var(--text-secondary)" : col.ring, ["--st-fg" as string]: idx === 0 ? "var(--text-secondary)" : col.fg }}
                   >
                     <div className="st-slot st-slot-top">
-                      {isTop && cardBody}
+                      {isTop ? cardBody : markers}
                     </div>
 
                     <div className="st-rail-cell">
@@ -443,7 +378,7 @@ export function DecisionsPage() {
                             : (STRATEGY_COLORS[timelineSteps[idx - 1].strategy] ?? STRATEGY_COLORS.NATIVE_INVERTER).ring,
                         }}
                       />
-                      <span className={`st-dot ${isLast ? "st-dot-pulse" : ""}`} />
+                      <span className={`st-dot ${isLast && idx > 0 ? "st-dot-pulse" : ""}`} />
                       <span
                         className="st-rail-seg st-rail-right"
                         style={{
@@ -453,7 +388,7 @@ export function DecisionsPage() {
                     </div>
 
                     <div className="st-slot st-slot-bottom">
-                      {!isTop && cardBody}
+                      {isTop ? markers : cardBody}
                     </div>
                   </div>
                 );

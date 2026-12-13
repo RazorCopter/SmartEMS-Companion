@@ -1368,6 +1368,54 @@
   padding-top: 14px;
 }
 
+.st-marker {
+  align-self: center;
+  width: min(100%, 17rem);
+  margin: 3px 0;
+  color: var(--text-secondary);
+}
+
+.st-marker summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  width: fit-content;
+  margin-inline: auto;
+  padding-inline: 8px;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.st-marker summary::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+}
+
+.st-marker[open] summary::before {
+  background: currentColor;
+}
+
+.st-marker ul {
+  margin: 0;
+  padding: 8px 10px;
+  max-height: 14rem;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  border-radius: 8px;
+  font-size: 0.8rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.st-marker li + li {
+  margin-top: 8px;
+}
+
 .st-card {
   position: relative;
   padding: 8px 10px;

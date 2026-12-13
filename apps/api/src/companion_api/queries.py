@@ -981,6 +981,42 @@ async def query_history(
     }
 
 
+async def query_native_transitions(
+    session: AsyncSession, topic: str, start: datetime, end: datetime,
+) -> list[dict[str, Any]]:
+    delegated = MqttMessage.payload_json["live_delegated_native"].as_boolean()
+    ordered = (
+        select(
+            MqttMessage.id,
+            MqttMessage.received_at,
+            delegated.label("delegated"),
+            func.lag(delegated).over(order_by=(MqttMessage.received_at, MqttMessage.id)).label("previous"),
+        )
+        .where(
+            MqttMessage.topic == topic,
+            MqttMessage.received_at >= start - timedelta(minutes=5),
+            MqttMessage.received_at <= end,
+            MqttMessage.schema_valid.is_(True),
+            MqttMessage.retain.is_(False),
+            delegated.is_not(None),
+        )
+        .subquery()
+    )
+    transitions = await session.execute(
+        select(ordered.c.received_at, ordered.c.delegated)
+        .where(
+            ordered.c.received_at >= start,
+            ordered.c.previous.is_not(None),
+            ordered.c.delegated != ordered.c.previous,
+        )
+        .order_by(ordered.c.received_at, ordered.c.id)
+    )
+    return [
+        {"occurred_at": received_at.isoformat(), "delegated": is_delegated}
+        for received_at, is_delegated in transitions
+    ]
+
+
 async def query_decisions_and_intervals(
     session: AsyncSession,
     device_id: str,

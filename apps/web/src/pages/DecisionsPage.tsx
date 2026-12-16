@@ -431,10 +431,12 @@ export function DecisionsPage() {
                       />
                       <span className={`st-dot ${isLast && idx > 0 ? "st-dot-pulse" : ""}`} />
                       <span
-                        className="st-rail-seg st-rail-right"
-                        style={{
-                          background: isLast ? "rgba(148, 163, 184, 0.22)" : col.ring,
-                        }}
+                        className={`st-rail-seg st-rail-right ${isLast ? "st-rail-live" : ""}`}
+                        style={
+                          isLast
+                            ? undefined
+                            : { background: col.ring }
+                        }
                       />
                     </div>
 

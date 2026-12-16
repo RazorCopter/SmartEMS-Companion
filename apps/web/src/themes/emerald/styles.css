@@ -2923,3 +2923,44 @@
   border-color: rgba(16, 185, 129, 0.42);
   color: #34d399;
 }
+
+
+/* Animated live right rail segment for active strategy */
+.st-rail-live {
+  position: relative;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--st-color, #10b981) 34%, transparent);
+}
+
+.st-rail-live::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--st-color, #10b981) 50%,
+    transparent 100%
+  );
+  transform: translateX(-100%);
+  animation: stRailFlow 1.8s ease-in-out infinite;
+}
+
+@keyframes stRailFlow {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .st-rail-live {
+    background: var(--st-color, #10b981);
+  }
+  .st-rail-live::after {
+    animation: none;
+    display: none;
+  }
+}

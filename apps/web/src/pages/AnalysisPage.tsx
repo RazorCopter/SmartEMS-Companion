@@ -21,7 +21,7 @@ export function AnalysisPage() {
     <>
       <PageHeader
         title="Analisi & KPI Energetici"
-        subtitle="Autoconsumo, autosufficienza, prestazioni EMS SHADOW e qualità dei dati"
+        subtitle="Autoconsumo, autosufficienza, prestazioni EMS e qualità dei dati"
         actions={
           <div className="seg-group">
             {(["today", "yesterday", "7d", "30d"] as TimeRange[]).map((r) => (
@@ -79,7 +79,7 @@ export function AnalysisPage() {
             </article>
 
             <article className="card">
-              <div className="card-header"><h2 className="card-title">Statistiche EMS SHADOW</h2><span className="badge simulated">Simulato</span></div>
+              <div className="card-header"><h2 className="card-title">Statistiche EMS</h2><span className="badge simulated">Regolazione</span></div>
               {(ems.strategies ?? []).map((st: any) => (
                 <div key={st.strategy} className="kv-row">
                   <span className="kv-label">{strategyLabel(st.strategy)}</span>

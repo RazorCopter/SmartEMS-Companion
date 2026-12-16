@@ -74,6 +74,7 @@ from .queries import (
     query_comparison_summary,
     query_coverage_summary,
     query_decisions_and_intervals,
+    query_economics_summary,
     query_native_transitions,
     query_energy_kpi,
     query_history,
@@ -163,6 +164,64 @@ class UserPreferencesPayload(BaseModel):
     reduced_motion: bool = False
 
 
+async def _evening_telegram_digest_loop(app: FastAPI) -> None:
+    """Sends a daily 20:30 local-time Telegram energy & savings digest when enabled."""
+    last_sent_date: str | None = None
+    while True:
+        try:
+            await asyncio.sleep(45)
+            settings: ApiSettings = app.state.settings
+            tz = ZoneInfo(settings.companion_timezone)
+            now_local = datetime.now(tz)
+            today_str = now_local.strftime("%Y-%m-%d")
+            if last_sent_date == today_str:
+                continue
+            if now_local.hour != 20 or now_local.minute < 30 or now_local.minute > 35:
+                continue
+            async with app.state.session_factory() as db:
+                notif = await _load_telegram_notification_settings(db)
+                if not notif.get("enabled") or not notif.get("bot_token") or not notif.get("chat_id"):
+                    last_sent_date = today_str
+                    continue
+                if not notif.get("events", {}).get("daily_digest", True):
+                    last_sent_date = today_str
+                    continue
+                runtime = await load_companion_settings(db)
+                t_raw = runtime.get("tariffs") or {}
+                imp_eur = float(t_raw.get("import_eur_kwh", 0.28))
+                exp_eur = float(t_raw.get("export_eur_kwh", 0.10))
+                econ = await query_economics_summary(
+                    db, settings.device_id, settings.companion_timezone, imp_eur, exp_eur
+                )
+                live = await get_live_payload(db, settings.device_id, settings.companion_timezone)
+                today = econ["today"]
+                soc = (live.get("telemetry") or {}).get("soc")
+                pv_kwh = today.get("pv_kwh")
+                ss_pct = today.get("self_sufficiency_pct")
+                benefit = today.get("total_benefit_eur")
+                detail = (
+                    f"FV: {pv_kwh:.2f} kWh · Autosufficienza: {ss_pct:.0f}%\n"
+                    f"Beneficio oggi: +{benefit:.2f} € · SOC attuale: {soc if soc is not None else 'N/D'}%"
+                    if pv_kwh is not None and ss_pct is not None and benefit is not None
+                    else "Riepilogo serale impianto completato."
+                )
+                msg = format_telegram_event_message(
+                    event_type="DAILY_DIGEST",
+                    severity="info",
+                    title=f"Riepilogo serale ({now_local.strftime('%d/%m/%Y')})",
+                    detail=detail,
+                )
+                ok, err = await send_telegram_message(notif["bot_token"], notif["chat_id"], msg)
+                if ok:
+                    last_sent_date = today_str
+                else:
+                    logger.warning("Evening Telegram digest failed: %s", err)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.debug("Evening digest loop error: %s", exc)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = ApiSettings()
@@ -191,12 +250,16 @@ async def lifespan(app: FastAPI):
             await asyncio.sleep(2)
 
     listener_task = asyncio.create_task(pg_notify_listener(settings.database_url, broadcaster))
+    digest_task = asyncio.create_task(_evening_telegram_digest_loop(app))
     try:
         yield
     finally:
         listener_task.cancel()
+        digest_task.cancel()
         with suppress(asyncio.CancelledError):
             await listener_task
+        with suppress(asyncio.CancelledError):
+            await digest_task
         await engine.dispose()
 
 
@@ -327,6 +390,20 @@ async def put_user_preferences(
     await db.execute(stmt)
     await db.commit()
     return {**payload, "username": user.username}
+
+
+@app.get("/api/v1/economics")
+async def get_economics_summary(
+    request: Request,
+    _user: SessionInfo = Depends(require_viewer),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    cfg: ApiSettings = request.app.state.settings
+    runtime = await load_companion_settings(db)
+    t_raw = runtime.get("tariffs") or {}
+    imp_eur = float(t_raw.get("import_eur_kwh", 0.28))
+    exp_eur = float(t_raw.get("export_eur_kwh", 0.10))
+    return await query_economics_summary(db, cfg.device_id, cfg.companion_timezone, imp_eur, exp_eur)
 
 
 @app.get("/api/v1/system/status")
@@ -819,8 +896,8 @@ async def get_settings(
     resources = await get_system_resources(db, sys_status)
 
     return {
-        "operating_mode": "SHADOW",
-        "live_control_available": False,
+        "operating_mode": sys_status["operating_mode"],
+        "live_control_available": True,
         "companion": {
             "timezone": runtime.get("timezone", {}).get("value", cfg.companion_timezone),
             "locale": runtime.get("locale", {}).get("value", cfg.companion_locale),

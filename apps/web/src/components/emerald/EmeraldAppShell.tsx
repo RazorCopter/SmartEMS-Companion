@@ -96,6 +96,9 @@ export function EmeraldAppShell({ user, system, theme, onToggleTheme, onLogout }
   const mqttStatus = comps.mqtt?.status;
   const haStatus = comps.home_assistant?.status;
   const skewMs = typeof system?.grid_batt_skew_ms === "number" ? system.grid_batt_skew_ms : null;
+  const espDetail = (comps.esp32?.detail ?? {}) as Record<string, unknown>;
+  const rssiDbm = typeof espDetail.rssi_dbm === "number" ? espDetail.rssi_dbm : null;
+  const mqttReconnects = typeof espDetail.mqtt_reconnect_count === "number" ? espDetail.mqtt_reconnect_count : null;
   const anyOffline = Object.values(comps).some((c) => c?.status === "offline");
 
   return (
@@ -266,6 +269,8 @@ export function EmeraldAppShell({ user, system, theme, onToggleTheme, onLogout }
               mqttStatus={mqttStatus}
               haStatus={haStatus}
               skewMs={skewMs}
+              rssiDbm={rssiDbm}
+              mqttReconnects={mqttReconnects}
               anyOffline={anyOffline}
             />
             <button

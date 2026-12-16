@@ -8,6 +8,8 @@ interface StatusIslandProps {
   mqttStatus?: string;
   haStatus?: string;
   skewMs?: number | null;
+  rssiDbm?: number | null;
+  mqttReconnects?: number | null;
   anyOffline?: boolean;
 }
 
@@ -33,6 +35,8 @@ export function StatusIsland({
   mqttStatus,
   haStatus,
   skewMs,
+  rssiDbm,
+  mqttReconnects,
   anyOffline = false,
 }: StatusIslandProps) {
   const [open, setOpen] = useState(false);
@@ -109,6 +113,20 @@ export function StatusIsland({
               <div className="em-island-row">
                 <span className="em-island-k"><Activity size={13} /> Skew Grid/Batt</span>
                 <strong className="em-island-v mono">{skewMs} ms</strong>
+              </div>
+            )}
+            {rssiDbm != null && (
+              <div className="em-island-row">
+                <span className="em-island-k"><Activity size={13} /> Wi-Fi RSSI</span>
+                <strong className={`em-island-v mono ${rssiDbm >= -67 ? "em-tone-text-ok" : rssiDbm >= -78 ? "em-tone-text-warn" : "em-tone-text-err"}`}>
+                  {rssiDbm} dBm
+                </strong>
+              </div>
+            )}
+            {mqttReconnects != null && (
+              <div className="em-island-row">
+                <span className="em-island-k"><Radio size={13} /> Riconn. MQTT</span>
+                <strong className="em-island-v mono">{mqttReconnects}</strong>
               </div>
             )}
           </motion.div>

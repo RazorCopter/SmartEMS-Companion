@@ -619,6 +619,16 @@ export function EmsSettingsPage({ user }: Props) {
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
                 <span className="badge measured">Target NVS: {desiredMode}</span>
                 <span className="badge measured">Stato: {runtimeState}</span>
+                {manual.inverter_soc_min_pct != null && (
+                  <span className="badge measured" title="Registro hardware 0x0BBE confermato sull'inverter">
+                    Inverter 0x0BBE: {manual.inverter_soc_min_pct}% ✓
+                  </span>
+                )}
+                {manual.inverter_export_limit_w != null && (
+                  <span className="badge measured" title="Registro hardware 0x07FE confermato sull'inverter">
+                    Export 0x07FE: {manual.inverter_export_limit_w} W ✓
+                  </span>
+                )}
                 {faultCount15m !== null && (
                   <span className="badge measured">Fault 15m: {faultCount15m}</span>
                 )}

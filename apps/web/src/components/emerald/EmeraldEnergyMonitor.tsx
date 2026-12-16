@@ -4,7 +4,7 @@ import { Coins, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { apiFetch } from "../../lib/api";
 import { fmtAbsKw, fmtPct } from "../../lib/format";
-import { springSheet, tactileHover, tactileTap } from "../../lib/motionPresets";
+import { springSheet, springSnappy, tactileHover, tactileTap } from "../../lib/motionPresets";
 import { buildEnergyFlowModel, type NodeId, type QualityKind } from "../shared/energyFlowModel";
 import type { TelemetryLive } from "../PowerFlow";
 import { ActivityRingsCard } from "./ActivityRingsCard";
@@ -695,6 +695,21 @@ export function EmeraldEnergyMonitor({
     import_eur_kwh: 0.28,
     export_eur_kwh: 0.10,
   });
+  const [econPeriod, setEconPeriod] = useState<"today" | "month" | "year">("today");
+  const [econSummary, setEconSummary] = useState<Record<string, any> | null>(null);
+
+  useEffect(() => {
+    if (!econOpen) return;
+    let active = true;
+    apiFetch<Record<string, any>>("/api/v1/economics")
+      .then((res) => {
+        if (active && res) setEconSummary(res);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [econOpen]);
 
   useEffect(() => {
     let active = true;
@@ -1478,14 +1493,55 @@ export function EmeraldEnergyMonitor({
                     </button>
                   </div>
 
+                  <div className="seg-group" style={{ marginBottom: 14 }} role="tablist" aria-label="Periodo bilancio economico">
+                    {(
+                      [
+                        { id: "today", label: "Oggi" },
+                        { id: "month", label: "Mese" },
+                        { id: "year", label: "Anno" },
+                      ] as const
+                    ).map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={econPeriod === p.id}
+                        className={`seg-btn ${econPeriod === p.id ? "active" : ""}`}
+                        style={{ position: "relative" }}
+                        onClick={() => setEconPeriod(p.id)}
+                      >
+                        {econPeriod === p.id && (
+                          <motion.span
+                            layoutId="econ-period-pill"
+                            className="seg-btn-active-bg"
+                            transition={springSnappy}
+                            aria-hidden="true"
+                          />
+                        )}
+                        <span style={{ position: "relative", zIndex: 1 }}>{p.label}</span>
+                      </button>
+                    ))}
+                  </div>
+
+                  {(() => {
+                    const pData = econPeriod !== "today" ? econSummary?.[econPeriod] : null;
+                    const pBenefit = pData ? pData.total_benefit_eur : todaySavingsEur;
+                    const pAvoided = pData ? pData.avoided_cost_eur : avoidedCostEur;
+                    const pExportRev = pData ? pData.export_revenue_eur : exportRevenueEur;
+                    const pGridCost = pData ? pData.grid_cost_eur : gridCostEur;
+                    const pSelfKwh = pData ? pData.self_produced_kwh : selfProducedKwh;
+                    const pExpKwh = pData ? pData.grid_export_kwh : gridExportKwh;
+                    const pImpKwh = pData ? pData.grid_import_kwh : gridImportKwh;
+                    const pLabel = econPeriod === "today" ? "oggi" : econPeriod === "month" ? "nel mese" : "nell'anno";
+                    return (
                   <div className="em-econ-grid em-econ-grid-2">
                     <div className="em-econ-tile em-econ-hero">
-                      <span className="em-econ-k">Risparmio totale oggi</span>
+                      <span className="em-econ-k">Risparmio totale {pLabel}</span>
                       <strong className="em-econ-v mono" style={{ color: "#10f5a0" }}>
-                        {todaySavingsEur != null ? (
-                          <AnimatedNumber value={todaySavingsEur} decimals={2} prefix="+" suffix=" €" />
+                        {pBenefit != null ? (
+                          <AnimatedNumber value={pBenefit} decimals={2} prefix="+" suffix=" €" />
                         ) : (
-                          fmtEur(todaySavingsEur, "+")
+                          fmtEur(pBenefit, "+")
                         )}
                       </strong>
                       <small className="em-econ-sub">Beneficio FV + Batteria</small>
@@ -1493,43 +1549,45 @@ export function EmeraldEnergyMonitor({
                     <div className="em-econ-tile">
                       <span className="em-econ-k">Spesa evitata (Autoconsumo)</span>
                       <strong className="em-econ-v mono" style={{ color: "var(--accent-teal)" }}>
-                        {avoidedCostEur != null ? (
-                          <AnimatedNumber value={avoidedCostEur} decimals={2} prefix="+" suffix=" €" />
+                        {pAvoided != null ? (
+                          <AnimatedNumber value={pAvoided} decimals={2} prefix="+" suffix=" €" />
                         ) : (
-                          fmtEur(avoidedCostEur, "+")
+                          fmtEur(pAvoided, "+")
                         )}
                       </strong>
                       <small className="em-econ-sub">
-                        {selfProducedKwh != null ? `${selfProducedKwh.toFixed(2).replace(".", ",")} kWh coperti` : "—"}
+                        {pSelfKwh != null ? `${Number(pSelfKwh).toFixed(2).replace(".", ",")} kWh coperti` : "—"}
                       </small>
                     </div>
                     <div className="em-econ-tile">
                       <span className="em-econ-k">Ricavo immissione (SSP)</span>
                       <strong className="em-econ-v mono" style={{ color: "#38bdf8" }}>
-                        {exportRevenueEur != null ? (
-                          <AnimatedNumber value={exportRevenueEur} decimals={2} prefix="+" suffix=" €" />
+                        {pExportRev != null ? (
+                          <AnimatedNumber value={pExportRev} decimals={2} prefix="+" suffix=" €" />
                         ) : (
-                          fmtEur(exportRevenueEur, "+")
+                          fmtEur(pExportRev, "+")
                         )}
                       </strong>
                       <small className="em-econ-sub">
-                        {gridExportKwh != null ? `${gridExportKwh.toFixed(2).replace(".", ",")} kWh immessi` : "—"}
+                        {pExpKwh != null ? `${Number(pExpKwh).toFixed(2).replace(".", ",")} kWh immessi` : "—"}
                       </small>
                     </div>
                     <div className="em-econ-tile">
                       <span className="em-econ-k">Costo prelievo rete</span>
                       <strong className="em-econ-v mono" style={{ color: "#fb7185" }}>
-                        {gridCostEur != null ? (
-                          <AnimatedNumber value={gridCostEur} decimals={2} prefix="-" suffix=" €" />
+                        {pGridCost != null ? (
+                          <AnimatedNumber value={pGridCost} decimals={2} prefix="-" suffix=" €" />
                         ) : (
-                          fmtEur(gridCostEur, "-")
+                          fmtEur(pGridCost, "-")
                         )}
                       </strong>
                       <small className="em-econ-sub">
-                        {gridImportKwh != null ? `${gridImportKwh.toFixed(2).replace(".", ",")} kWh prelevati` : "—"}
+                        {pImpKwh != null ? `${Number(pImpKwh).toFixed(2).replace(".", ",")} kWh prelevati` : "—"}
                       </small>
                     </div>
                   </div>
+                    );
+                  })()}
 
                   <div style={{ marginTop: 14, paddingTop: 12, borderTop: "1px solid var(--border-subtle)" }}>
                     <ActivityRingsCard

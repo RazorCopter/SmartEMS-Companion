@@ -246,7 +246,7 @@ export function DecisionsPage() {
   return (
     <>
       <PageHeader
-        title="Decisioni EMS & Audit SHADOW"
+        title="Decisioni EMS & Audit"
         subtitle="Timeline strategie, vincoli Safety, eventi e ispezione per sequence ID"
         actions={
           <>
@@ -636,8 +636,8 @@ export function DecisionsPage() {
             <div className="kv-row"><span className="kv-label">Limiti Safety [min / max]</span><span className="kv-val">{activeDetail.safety_min_w ?? "—"} / {activeDetail.safety_max_w ?? "—"} W</span></div>
             <div className="kv-row"><span className="kv-label">Setpoint simulato</span><span className="kv-val" style={{ color: "var(--accent-teal)" }}>{fmtWatts(activeDetail.simulated_w, "W")}</span></div>
             <div className="kv-row"><span className="kv-label">Motivo / Safety</span><span className="kv-val">{activeDetail.reason} · {activeDetail.safety_reason}</span></div>
-            <div className="kv-row"><span className="kv-label">executed / applied</span><span className="kv-val" style={{ color: "var(--shadow-blue)" }}>executed=false · applied=null</span></div>
-            <div className="kv-row"><span className="kv-label">modbus_write_count / AUX1</span><span className="kv-val">0 · {activeDetail.aux1 ?? "OFF"}</span></div>
+            <div className="kv-row"><span className="kv-label">executed / applied</span><span className="kv-val" style={{ color: activeDetail.executed ? "var(--accent-teal)" : "var(--shadow-blue)" }}>executed={String(Boolean(activeDetail.executed))} · applied={activeDetail.applied != null ? `${activeDetail.applied} W` : "null"}</span></div>
+            <div className="kv-row"><span className="kv-label">modbus_write_count / AUX1</span><span className="kv-val">{activeDetail.modbus_write_count ?? 0} · {activeDetail.aux1 ?? "OFF"}</span></div>
             <div style={{ marginTop: 14 }}>
               <div style={{ fontSize: 12, color: "var(--text-secondary)", marginBottom: 6 }}>Input Home Assistant nel pacchetto:</div>
               <pre style={{ background: "var(--bg-inset)", padding: 10, borderRadius: 8, fontSize: 11, overflowX: "auto" }}>

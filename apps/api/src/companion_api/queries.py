@@ -1511,3 +1511,58 @@ async def query_analytics_report(
 async def load_companion_settings(session: AsyncSession) -> dict[str, Any]:
     rows = (await session.execute(select(CompanionSetting))).scalars().all()
     return {r.key: r.value_json for r in rows}
+
+
+
+async def query_economics_summary(
+    session: AsyncSession,
+    device_id: str,
+    tz_name: str,
+    import_eur_kwh: float,
+    export_eur_kwh: float,
+) -> dict[str, Any]:
+    """Computes economic balance (avoided cost, export revenue, grid cost, net benefit) for today, month, and year."""
+    tz = ZoneInfo(tz_name)
+    now_local = datetime.now(tz)
+    now_utc = datetime.now(timezone.utc)
+
+    start_today = now_local.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+    start_month = now_local.replace(day=1, hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+    start_year = now_local.replace(month=1, day=1, hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+
+    async def _compute(start: datetime) -> dict[str, Any]:
+        kpi = await query_energy_kpi(session, device_id, start, now_utc)
+        load_kwh = kpi.get("load_kwh")
+        imp_kwh = kpi.get("grid_import_kwh")
+        exp_kwh = kpi.get("grid_export_kwh")
+        pv_kwh = kpi.get("pv_kwh")
+        self_produced_kwh = max(0.0, float(load_kwh) - float(imp_kwh)) if (load_kwh is not None and imp_kwh is not None) else None
+        avoided = round(self_produced_kwh * import_eur_kwh, 2) if self_produced_kwh is not None else None
+        export_rev = round(max(0.0, float(exp_kwh)) * export_eur_kwh, 2) if exp_kwh is not None else None
+        grid_cost = round(max(0.0, float(imp_kwh)) * import_eur_kwh, 2) if imp_kwh is not None else None
+        total_benefit = (
+            round((avoided or 0.0) + (export_rev or 0.0), 2)
+            if (avoided is not None or export_rev is not None)
+            else None
+        )
+        return {
+            "pv_kwh": pv_kwh,
+            "load_kwh": load_kwh,
+            "self_produced_kwh": round(self_produced_kwh, 2) if self_produced_kwh is not None else None,
+            "grid_import_kwh": imp_kwh,
+            "grid_export_kwh": exp_kwh,
+            "avoided_cost_eur": avoided,
+            "export_revenue_eur": export_rev,
+            "grid_cost_eur": grid_cost,
+            "total_benefit_eur": total_benefit,
+            "self_consumption_pct": kpi.get("self_consumption_pct"),
+            "self_sufficiency_pct": kpi.get("self_sufficiency_pct"),
+        }
+
+    return {
+        "import_eur_kwh": import_eur_kwh,
+        "export_eur_kwh": export_eur_kwh,
+        "today": await _compute(start_today),
+        "month": await _compute(start_month),
+        "year": await _compute(start_year),
+    }

@@ -254,7 +254,15 @@ export function buildLiveChartOption(
   chartPalette: ChartPalette,
 ): EChartsOption {
   const strategyAreas = buildStrategyMarkAreas(series);
-  return {
+    const xLabels = series.map((p) =>
+      new Date(p.timestamp).toLocaleTimeString("it-IT", {
+        timeZone: timezone || "Europe/Rome",
+        hour: "2-digit",
+        minute: "2-digit",
+      }),
+    );
+    const targetIdx = xLabels.findIndex((lbl) => lbl === "15:30");
+    return {
     grid: { top: 36, right: 44, bottom: 28, left: 46 },
     tooltip: bklitTooltipConfig(chartPalette),
     legend: {
@@ -267,13 +275,7 @@ export function buildLiveChartOption(
     xAxis: {
       type: "category",
       ...bklitAxisLineClean,
-      data: series.map((p) =>
-        new Date(p.timestamp).toLocaleTimeString("it-IT", {
-          timeZone: timezone || "Europe/Rome",
-          hour: "2-digit",
-          minute: "2-digit",
-        }),
-      ),
+      data: xLabels,
       axisLabel: { color: chartPalette.axisLabel, fontSize: 10.5 },
     },
     yAxis: [
@@ -306,6 +308,16 @@ export function buildLiveChartOption(
         itemStyle: { color: chartPalette.pv },
         areaStyle: { color: bklitAreaGradient(chartPalette.pv, 0.30, 0.0) },
         markArea: strategyAreas.length > 0 ? { silent: true, data: strategyAreas } : undefined,
+        markLine:
+          targetIdx >= 0
+            ? {
+                symbol: "none",
+                silent: true,
+                lineStyle: { color: "rgba(56, 189, 248, 0.65)", type: "dashed", width: 1.3 },
+                label: { formatter: "Target 15:30", color: "#38bdf8", fontSize: 10.5, position: "insideEndTop" },
+                data: [{ xAxis: targetIdx }],
+              }
+            : undefined,
         data: series.map((p) => p.pv_w),
       },
       {

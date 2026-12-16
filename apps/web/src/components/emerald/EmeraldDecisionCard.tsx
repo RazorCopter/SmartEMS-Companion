@@ -98,6 +98,32 @@ export function EmeraldDecisionCard({
         </div>
       </div>
 
+      {/* Explainability summary in plain Italian */}
+      {(() => {
+        const strat = decision.effectiveStrategyLabel;
+        const seasonTag = ha?.fog ? "Nebbia attiva" : decision.tone === "safety" ? "Limite Safety attivo" : null;
+        let explain = "";
+        if (runtimeState === "LIVE_FAILSAFE_HOLD") {
+          explain = "Failsafe temporaneo attivo: attesa telemetria pulita (auto-recovery in 45 s).";
+        } else if (operatingMode === "LIVE" && delegatedNative) {
+          explain = `${strat} delegato all'inverter: casa e batteria gestite dal loop interno.`;
+        } else if (strat.includes("Charge First")) {
+          explain = `${seasonTag ? `${seasonTag} · ` : ""}Priorità alla ricarica batteria e blocco scarica fino al 100%.`;
+        } else if (strat.includes("Target SOC")) {
+          explain = "Ricarica dolce modulata per raggiungere il 100% esattamente entro l'orario target.";
+        } else if (operatingMode === "LIVE") {
+          explain = `${strat} gestito attivamente dall'ESP32 su Modbus RTU.`;
+        } else {
+          explain = "Modalità simulazione SHADOW: nessuna scrittura attiva verso l'inverter.";
+        }
+        return (
+          <div className="em-dec-explain">
+            <ShieldCheck size={14} style={{ color: "var(--accent-teal)", flexShrink: 0 }} aria-hidden="true" />
+            <span>{explain}</span>
+          </div>
+        );
+      })()}
+
       {/* Compressed 2x2 Telemetry & Safety Grid */}
       <dl className="em-dec-compare-grid em-dec-compact-grid" aria-label="Misure e vincoli">
         <div className="em-dec-tile">

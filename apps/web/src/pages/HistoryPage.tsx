@@ -72,7 +72,7 @@ export function HistoryPage() {
             `Strategia: <b>${strategyLabel(pt.strategy)}</b>`,
             `Setpoint ESP: <b>${fmtWatts(pt.simulated_w)}</b>`,
             `Safety: <b>${pt.safety_reason && pt.safety_reason !== "NONE" ? pt.safety_reason : "Nessuna limitazione"}</b>`,
-            `Modalità: <b>SHADOW</b> · Qualità: <b>${pt.quality === "valid" ? "valida" : "dato mancante"}</b>`,
+            `Modalità: <b>${pt.executed ? "LIVE" : "SHADOW"}</b> · Qualità: <b>${pt.quality === "valid" ? "valida" : "dato mancante"}</b>`,
           ].join("<br/>");
         },
       },

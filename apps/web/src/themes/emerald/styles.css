@@ -2964,3 +2964,19 @@
     display: none;
   }
 }
+
+
+/* Decision Explainability Banner */
+.em-dec-explain {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 11px;
+  margin-bottom: 10px;
+  border-radius: 9px;
+  background: rgba(16, 185, 129, 0.08);
+  border: 1px solid rgba(16, 185, 129, 0.24);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.35;
+}

@@ -900,8 +900,8 @@ async def patch_settings(
 
 @app.post("/api/v1/settings/test-connection")
 async def test_connection(
+    request: Request,
     target: str = Query(pattern="^(esp32|database)$"),
-    request: Request = None,
     _admin: SessionInfo = Depends(require_admin_csrf),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
@@ -1322,6 +1322,8 @@ async def control_esp32_aux1(
             if not r.is_success:
                 raise HTTPException(status_code=400, detail=f"ESP32 ha rifiutato il comando AUX1: {r.text[:160]}")
             data = r.json()
+            if not isinstance(data, dict):
+                raise HTTPException(status_code=502, detail="Risposta AUX1 non valida dall'ESP32")
             return {"ok": bool(data.get("accepted", True)), "aux1": data.get("aux1"), "detail": data}
     except HTTPException:
         raise

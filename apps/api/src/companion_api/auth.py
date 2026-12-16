@@ -33,13 +33,24 @@ class SessionInfo:
 class LoginRateLimiter:
     """Sliding-window per-IP rate limiter for /api/v1/auth/login."""
 
-    def __init__(self, max_attempts: int = 10, window_seconds: int = 60) -> None:
+    def __init__(self, max_attempts: int = 10, window_seconds: int = 60, max_keys: int = 1024) -> None:
         self.max_attempts = max_attempts
         self.window_seconds = window_seconds
+        self.max_keys = max_keys
         self._hits: dict[str, deque[float]] = defaultdict(deque)
+
+    def _prune_stale_keys(self, now: float) -> None:
+        stale = [k for k, q in self._hits.items() if not q or now - q[-1] > self.window_seconds]
+        for k in stale:
+            self._hits.pop(k, None)
+        while len(self._hits) >= self.max_keys:
+            oldest_key = next(iter(self._hits))
+            self._hits.pop(oldest_key, None)
 
     def check(self, key: str) -> None:
         now = time.monotonic()
+        if key not in self._hits and len(self._hits) >= self.max_keys:
+            self._prune_stale_keys(now)
         bucket = self._hits[key]
         while bucket and now - bucket[0] > self.window_seconds:
             bucket.popleft()

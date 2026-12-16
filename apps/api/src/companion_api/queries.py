@@ -822,15 +822,16 @@ async def get_live_payload(
         (kpi_yesterday.get("valid_seconds") or 0) > 0 and kpi_yesterday.get("pv_kwh") is not None
     )
 
+    is_live_exec = bool(dec_row and getattr(dec_row, "executed", False))
     return {
         "generated_at": now.isoformat(),
         "timezone": tz_name,
-        "operating_mode": "SHADOW",
+        "operating_mode": "LIVE" if is_live_exec else "SHADOW",
         "banner": {
-            "title": "SHADOW – Decisioni simulate",
-            "subtitle": "Nessun comando applicato all'inverter",
-            "executed": False,
-            "modbus_write_count": 0,
+            "title": "LIVE – Controllo attivo" if is_live_exec else "LIVE / Self-Use Nativo",
+            "subtitle": "Attuazione attiva sull'inverter" if is_live_exec else "Monitoraggio attivo senza scritture dirette",
+            "executed": is_live_exec,
+            "modbus_write_count": int(getattr(dec_row, "modbus_write_count", 0) or 0) if dec_row else 0,
         },
         "telemetry": _telemetry_to_dict(tel_row, now),
         "house_meter": {"watts": meter[-1][1], "received_at": meter[-1][0].isoformat()} if meter else None,
@@ -1072,7 +1073,7 @@ async def query_decisions_and_intervals(
                 "configured_strategy": iv.configured_strategy,
                 "state": iv.state,
                 "started_at": iv.started_at.isoformat(),
-                "ended_at": iv.ended_at.isoformat(),
+                "ended_at": iv.ended_at.isoformat() if iv.ended_at else None,
                 "duration_s": iv.duration_s,
                 "decision_count": iv.decision_count,
             }
@@ -1162,7 +1163,7 @@ async def query_comparison_summary(
         setpoint_oscillations_per_hour=churn,
     )
     return {
-        "disclaimer": "SEM è il controllore reale attuale. L'ESP produce decisioni simulate (SHADOW) per analisi e validazione.",
+        "disclaimer": "Telemetria e analisi delle decisioni del motore autonomo SmartEMS-ESP32.",
         "thresholds": {
             "watt_threshold": watt_threshold,
             "criteria": [
@@ -1365,7 +1366,7 @@ async def query_battery_summary(
                 "strategy": s.strategy,
                 "state": s.state,
                 "started_at": s.started_at.isoformat(),
-                "ended_at": s.ended_at.isoformat(),
+                "ended_at": s.ended_at.isoformat() if s.ended_at else None,
                 "duration_s": s.duration_s,
             }
             for s in sessions

@@ -67,6 +67,10 @@
 .em-monitor-card .em-house-orb-wrap { opacity: .36; }
 .em-monitor-card .em-monitor-desktop-wrap { flex: 1; }
 .em-monitor-card .em-radial-svg { max-height: 410px; }
+.em-monitor-desktop-wrap .em-radial-svg {
+  /* Intrinsic SVG ratio limits the height in narrow cards. */
+  max-height: clamp(410px, 212px + 14vw, 750px);
+}
 .em-decision-card dd { margin-inline-start: 0; }
 .em-decision-card .em-dec-tile { border-radius: 12px; }
 .em-chart-panel .seg-btn { min-height: 34px; }

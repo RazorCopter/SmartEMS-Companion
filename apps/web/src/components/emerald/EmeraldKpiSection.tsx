@@ -106,10 +106,14 @@ function SegmentedBatteryGraphic({ socPct }: { socPct: number | null }) {
   );
 }
 
+function dailyValue(value: number | null, fallback: string) {
+  return value == null ? fallback : value.toFixed(2).replace(".", ",");
+}
+
 function kwhYesterdayCopy(today: number | null, yesterday: number | null, available: boolean): string {
-  if (!available) return "Confronto disponibile da domani";
+  if (!available) return "Confronto da domani";
   if (today == null || yesterday == null || yesterday <= 0.05) {
-    return "Nessun periodo precedente confrontabile";
+    return "Confronto non disponibile";
   }
   const pct = ((today - yesterday) / yesterday) * 100;
   const sign = pct >= 0 ? "+" : "";
@@ -190,7 +194,7 @@ export function EmeraldKpiSection({ kpis, battPowerW, formulas, section = "all" 
   const showDaily = section === "all" || section === "daily";
 
   return (
-    <div className="em-kpi-stack">
+    <div className="em-kpi-stack" data-section={section}>
       {/* ROW 2: 3 HIGH-IMPACT HERO PANELS (Autoconsumo, Autosufficienza, Accumulo) */}
       {showHero && (
       <section className="em-kpi-row-hero" aria-label="Indicatori chiave ad alto impatto">
@@ -307,7 +311,7 @@ export function EmeraldKpiSection({ kpis, battPowerW, formulas, section = "all" 
 
           <div className="em-batt-stats-line">
             <span className="mono">
-              {kpis.batteryChargeKwh != null ? `+${kpis.batteryChargeKwh.toFixed(2)}` : "—"} /{" "}
+              {kpis.batteryChargeKwh != null ? kpis.batteryChargeKwh.toFixed(2) : "—"} /{" "}
               {kpis.batteryDischargeKwh != null ? `-${kpis.batteryDischargeKwh.toFixed(2)}` : "—"} kWh
             </span>
             <span>
@@ -338,7 +342,7 @@ export function EmeraldKpiSection({ kpis, battPowerW, formulas, section = "all" 
             <span className="em-prov-tag">Misurato</span>
           </div>
           <div className="em-spark-val mono" style={{ color: "var(--pv-color)" }}>
-            {kpis.pvKwh != null ? kpis.pvKwh.toFixed(2) : "Non disp."}
+            {dailyValue(kpis.pvKwh, "Non disp.")}
             {kpis.pvKwh != null && <span className="em-spark-unit"> kWh</span>}
           </div>
           <ContinuousSparkline id="pv" points={kpis.sparks.pv} color="var(--pv-color)" />
@@ -360,7 +364,7 @@ export function EmeraldKpiSection({ kpis, battPowerW, formulas, section = "all" 
             <span className="em-prov-tag em-prov-derived">Derivato</span>
           </div>
           <div className="em-spark-val mono" style={{ color: "var(--home-color)" }}>
-            {kpis.loadKwh != null ? kpis.loadKwh.toFixed(2) : "Non disp."}
+            {dailyValue(kpis.loadKwh, "Non disp.")}
             {kpis.loadKwh != null && <span className="em-spark-unit"> kWh</span>}
           </div>
           <ContinuousSparkline id="load" points={kpis.sparks.load} color="var(--home-color)" />
@@ -371,7 +375,7 @@ export function EmeraldKpiSection({ kpis, battPowerW, formulas, section = "all" 
           <div className="em-spark-head">
             <span className="em-spark-label label-with-tip">
               <PlugZap size={15} style={{ color: "var(--grid-color)" }} aria-hidden="true" />
-              <span>Rete oggi</span>
+              <span>Prelievo oggi</span>
               <HelpTip
                 id="tip-em-grid-day"
                 title="Scambio rete oggi"
@@ -382,10 +386,10 @@ export function EmeraldKpiSection({ kpis, battPowerW, formulas, section = "all" 
             <span className="em-prov-tag">Misurato</span>
           </div>
           <div className="em-spark-val mono" style={{ color: "var(--grid-color)" }}>
-            {kpis.gridImportKwh != null ? kpis.gridImportKwh.toFixed(2) : "—"}
-            <span className="em-spark-unit"> imp / </span>
-            {kpis.gridExportKwh != null ? kpis.gridExportKwh.toFixed(2) : "—"}
-            <span className="em-spark-unit"> esp</span>
+            {dailyValue(kpis.gridImportKwh, "—")}
+            <span className="em-spark-unit"> kWh</span>
+          </div>
+          <div className="em-spark-extra">Immessi {dailyValue(kpis.gridExportKwh, "—")} kWh
           </div>
           <ContinuousSparkline id="grid" points={kpis.sparks.grid} color="var(--grid-color)" />
           <div className="em-spark-foot">
@@ -397,7 +401,7 @@ export function EmeraldKpiSection({ kpis, battPowerW, formulas, section = "all" 
           <div className="em-spark-head">
             <span className="em-spark-label label-with-tip">
               <BatteryCharging size={15} style={{ color: "var(--battery-color)" }} aria-hidden="true" />
-              <span>Batteria oggi</span>
+              <span>Carica oggi</span>
               <HelpTip
                 id="tip-em-batt-day"
                 title="Energia batteria oggi"
@@ -408,10 +412,11 @@ export function EmeraldKpiSection({ kpis, battPowerW, formulas, section = "all" 
             <span className="em-prov-tag">Misurato</span>
           </div>
           <div className="em-spark-val mono" style={{ color: "var(--battery-color)" }}>
-            {kpis.batteryChargeKwh != null ? `+${kpis.batteryChargeKwh.toFixed(2)}` : "—"}
-            <span className="em-spark-unit"> / </span>
-            {kpis.batteryDischargeKwh != null ? `-${kpis.batteryDischargeKwh.toFixed(2)}` : "—"}
+            {dailyValue(kpis.batteryChargeKwh, "—")}
             <span className="em-spark-unit"> kWh</span>
+          </div>
+          <div className="em-spark-extra">
+            Scarica {dailyValue(kpis.batteryDischargeKwh, "—")} kWh
           </div>
           <ContinuousSparkline id="batt" points={kpis.sparks.battery} color="var(--battery-color)" />
           <div className="em-spark-foot">

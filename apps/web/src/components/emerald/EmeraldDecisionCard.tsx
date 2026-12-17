@@ -52,7 +52,7 @@ export function EmeraldDecisionCard({
           <EmsCoreBadgeSvg />
           <div>
             <h2 className="em-card-title">Decisione EMS</h2>
-            <p className="em-card-sub">Valutazione locale &amp; input Home Assistant</p>
+            <p className="em-card-sub">Strategia e limiti di potenza</p>
           </div>
         </div>
         {runtimeState === "LIVE_FAILSAFE_HOLD" ? (
@@ -61,8 +61,10 @@ export function EmeraldDecisionCard({
           <EmeraldStatusPill tone="ok" label="LIVE · Self-Use Nativo" />
         ) : operatingMode === "LIVE" ? (
           <EmeraldStatusPill tone="ok" label="LIVE · Controllo ExtEMS" />
-        ) : (
+        ) : operatingMode === "SHADOW" ? (
           <EmeraldStatusPill tone="shadow" label="Simulazione SHADOW" />
+        ) : (
+          <EmeraldStatusPill tone="neutral" label="Modalità N/D" />
         )}
       </div>
 
@@ -105,6 +107,8 @@ export function EmeraldDecisionCard({
         let explain = "";
         if (runtimeState === "LIVE_FAILSAFE_HOLD") {
           explain = "Failsafe temporaneo attivo: attesa telemetria pulita (auto-recovery in 45 s).";
+        } else if (operatingMode !== "LIVE" && operatingMode !== "SHADOW") {
+          explain = "Stato ESP non disponibile. La modalità di controllo non è confermata.";
         } else if (operatingMode === "LIVE" && delegatedNative) {
           explain = `${strat} delegato all'inverter: casa e batteria gestite dal loop interno.`;
         } else if (strat.includes("Charge First")) {
@@ -134,7 +138,7 @@ export function EmeraldDecisionCard({
         </div>
 
         <div className="em-dec-tile">
-          <dt className="em-dec-tile-k">Richiesta / Lim.</dt>
+          <dt className="em-dec-tile-k">Richiesta / Limite</dt>
           <dd className="em-dec-tile-v mono">
             {fmtWatts(decision.candidateW, "W")} <span className="em-dec-sep">/</span> {fmtWatts(decision.limitedW, "W")}
           </dd>

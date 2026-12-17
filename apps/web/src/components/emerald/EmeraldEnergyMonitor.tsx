@@ -1,6 +1,6 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { Coins, X } from "lucide-react";
+import { Coins, Orbit, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { apiFetch } from "../../lib/api";
 import { fmtAbsKw, fmtPct } from "../../lib/format";
@@ -237,7 +237,27 @@ function NodeSourceAura({
   );
 }
 
+type PulsePhase = "source" | "hub" | "sink";
+
+function PulseRing({ x, y, radius, color, phase }: {
+  x: number; y: number; radius: number; color: string; phase: PulsePhase;
+}) {
+  return (
+    <g transform={`translate(${x} ${y})`} className={`em-pulse em-pulse-${phase}`}
+      fill="none" stroke={color} color={color} pointerEvents="none" aria-hidden="true">
+      <circle className="em-wave" r={radius} strokeWidth="2" />
+      <circle className="em-wave em-wave-echo" r={radius} strokeWidth="1" />
+      <circle className="em-orbit" r={radius + 5} strokeWidth="3" strokeLinecap="round"
+        pathLength="120" strokeDasharray="17 4 2 7" />
+      <circle className="em-orbit em-orbit-outer" r={radius + 10} strokeWidth="1.5"
+        pathLength="120" strokeDasharray="1 3" />
+    </g>
+  );
+}
+
 function RadialFlowTrack({
+  pulse,
+  incoming,
   id,
   path,
   active,
@@ -250,6 +270,8 @@ function RadialFlowTrack({
   deadband,
   dashed = false,
 }: {
+  pulse: number | null;
+  incoming: boolean;
   id: string;
   path: string;
   active: boolean;
@@ -311,6 +333,16 @@ function RadialFlowTrack({
           className={`flow-motion ${reverse ? "em-stream-rev" : "em-stream-fwd"}`}
           style={{ animationDuration: `${Math.max(0.45, durNum * 0.6).toFixed(2)}s` }}
         />
+      )}
+
+      {active && pulse !== null && (
+        <g key={pulse} className={`em-beam ${incoming ? "incoming" : "outgoing"} ${reverse ? "reversed" : ""}`}
+          fill="none" strokeLinecap="round" pointerEvents="none" aria-hidden="true">
+          <path d={path} pathLength="100" stroke={strokePaint} strokeWidth="9" strokeDasharray="38 162"
+            filter={`url(#${glowFilterId})`} />
+          <path d={path} pathLength="100" stroke={strokePaint} strokeWidth="5" strokeDasharray="30 170" />
+          <path d={path} pathLength="100" stroke="white" strokeWidth="2.5" strokeDasharray="22 178" />
+        </g>
       )}
 
       {/* Glowing plasma particles with white-hot core */}
@@ -580,6 +612,7 @@ export function EmeraldEnergyMonitor({
   homeLoads,
   deadbandW = 35,
 }: Props) {
+  const [pulseId, replayPulse] = useState(0);
   const [selectedNode, setSelectedNode] = useState<NodeId | null>(null);
 
   const flow = buildEnergyFlowModel(
@@ -601,6 +634,8 @@ export function EmeraldEnergyMonitor({
   const jarvisIntensity = Math.min(1, 0.48 + (totalFlowW / 4500) * 0.52);
 
   // Source-colored flows & dynamic node auras aligned to display deadband (35 W filters BMS/grid micro-jitter)
+  const pulse = !telemetry || telemetry.fault || flow.isStale ||
+    !(flow.pvActive || flow.gridActive || flow.battActive || flow.loadActive) ? null : pulseId;
   const sourceDeadband = deadbandW;
   const pvSupply = !flow.isStale && (flow.pv ?? 0) > sourceDeadband ? (flow.pv ?? 0) : 0;
   const battSupply = !flow.isStale && (flow.batt ?? 0) < -sourceDeadband ? Math.abs(flow.batt ?? 0) : 0;
@@ -688,7 +723,7 @@ export function EmeraldEnergyMonitor({
     ? "Dati non aggiornati"
     : telemetry.fault
     ? "Anomalia inverter"
-    : "Flusso attivo in tempo reale";
+    : "Flusso attivo";
 
   const [econOpen, setEconOpen] = useState(false);
   const [tariffs, setTariffs] = useState<{ import_eur_kwh: number; export_eur_kwh: number }>({
@@ -754,8 +789,8 @@ export function EmeraldEnergyMonitor({
     <div className="em-card em-monitor-card">
       <div className="em-monitor-header">
         <div>
-          <h2 className="em-card-title">Energy Monitor</h2>
-          <p className="em-card-sub">Flussi radiali istantanei · tocca un nodo per i dettagli elettrici</p>
+          <h2 className="em-card-title">Flussi di potenza</h2>
+          <p className="em-card-sub"><span className="sr-only">Flussi radiali istantanei. </span>Seleziona un nodo per i dettagli</p>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <motion.button
@@ -767,13 +802,19 @@ export function EmeraldEnergyMonitor({
             whileTap={tactileTap}
           >
             <Coins size={14} aria-hidden="true" />
-            <span>Economics</span>
+            <span>Bilancio</span>
             {todaySavingsEur != null && (
               <strong className="mono">
                 <AnimatedNumber value={todaySavingsEur} decimals={2} prefix="+" suffix=" €" />
               </strong>
             )}
           </motion.button>
+          {pulse !== null && (
+            <button type="button" className="em-replay" onClick={() => replayPulse(id => id + 1)}
+              title="Riproduci il percorso dell’energia" aria-label="Riproduci il percorso dell’energia">
+              <Orbit size={18} aria-hidden="true" />
+            </button>
+          )}
           <EmeraldStatusPill tone={statusPillTone} label={statusPillLabel} />
         </div>
       </div>
@@ -861,6 +902,8 @@ export function EmeraldEnergyMonitor({
           {/* Four clean radial arcs from iconic circular nodes toward center hub */}
           <RadialFlowTrack
             id="em-d-pv"
+            pulse={pulse}
+            incoming={true}
             path="M 330 98 C 330 124 330 140 330 156"
             active={flow.pvActive}
             color={flow.pvColor}
@@ -869,6 +912,8 @@ export function EmeraldEnergyMonitor({
           />
           <RadialFlowTrack
             id="em-d-grid"
+            pulse={pulse}
+            incoming={flow.gridImport}
             path="M 164 205 C 210 205 244 205 278 205"
             active={flow.gridActive}
             reverse={flow.gridExport}
@@ -880,6 +925,8 @@ export function EmeraldEnergyMonitor({
           />
           <RadialFlowTrack
             id="em-d-home"
+            pulse={pulse}
+            incoming={false}
             path="M 382 205 C 418 205 452 205 496 205"
             active={flow.loadActive}
             color={homeFlowColor}
@@ -891,6 +938,8 @@ export function EmeraldEnergyMonitor({
           />
           <RadialFlowTrack
             id="em-d-batt"
+            pulse={pulse}
+            incoming={flow.battDischarge}
             path="M 330 254 C 330 272 330 288 330 308"
             active={flow.battActive}
             reverse={flow.battDischarge}
@@ -902,6 +951,16 @@ export function EmeraldEnergyMonitor({
           />
 
           {/* TOP ICONIC CIRCULAR NODE: FOTOVOLTAICO */}
+          {pulse !== null && (
+            <g key={pulse} aria-hidden="true">
+              {flow.pvActive && <PulseRing x={330} y={62} radius={36} color={flow.pvColor} phase="source" />}
+              {flow.gridActive && <PulseRing x={126} y={205} radius={36} color={gridFlowColor} phase={flow.gridImport ? "source" : "sink"} />}
+              {flow.loadActive && <PulseRing x={534} y={205} radius={36} color={homeFlowColor} phase="sink" />}
+              {flow.battActive && <PulseRing x={330} y={348} radius={39} color={battFlowColor} phase={flow.battDischarge ? "source" : "sink"} />}
+              <PulseRing x={330} y={205} radius={54} color={"var(--accent-teal)"} phase="hub" />
+            </g>
+          )}
+
           <g
             className={`em-circle-node ${selectedNode === "pv" ? "selected" : ""}`}
             role="button"
@@ -1175,6 +1234,8 @@ export function EmeraldEnergyMonitor({
 
           <RadialFlowTrack
             id="em-m-pv"
+            pulse={pulse}
+            incoming={true}
             path="M 60 100 C 60 152 108 180 140 180"
             active={flow.pvActive}
             color={flow.pvColor}
@@ -1184,6 +1245,8 @@ export function EmeraldEnergyMonitor({
           />
           <RadialFlowTrack
             id="em-m-grid"
+            pulse={pulse}
+            incoming={flow.gridImport}
             path="M 180 100 L 180 140"
             active={flow.gridActive}
             reverse={flow.gridExport}
@@ -1196,6 +1259,8 @@ export function EmeraldEnergyMonitor({
           />
           <RadialFlowTrack
             id="em-m-home"
+            pulse={pulse}
+            incoming={false}
             path="M 300 100 C 300 152 252 180 220 180"
             active={flow.loadActive}
             reverse={true}
@@ -1209,6 +1274,8 @@ export function EmeraldEnergyMonitor({
           />
           <RadialFlowTrack
             id="em-m-batt"
+            pulse={pulse}
+            incoming={flow.battDischarge}
             path="M 180 220 C 180 236 144 238 144 252"
             active={flow.battActive}
             reverse={flow.battDischarge}
@@ -1221,6 +1288,16 @@ export function EmeraldEnergyMonitor({
           />
 
           {/* Top Left: PV Circle (Labels cleanly above circle) */}
+          {pulse !== null && (
+            <g key={pulse} aria-hidden="true">
+              {flow.pvActive && <PulseRing x={60} y={72} radius={25} color={flow.pvColor} phase="source" />}
+              {flow.gridActive && <PulseRing x={180} y={72} radius={25} color={gridFlowColor} phase={flow.gridImport ? "source" : "sink"} />}
+              {flow.loadActive && <PulseRing x={300} y={72} radius={25} color={homeFlowColor} phase="sink" />}
+              {flow.battActive && <PulseRing x={144} y={282} radius={30} color={battFlowColor} phase={flow.battDischarge ? "source" : "sink"} />}
+              <PulseRing x={180} y={180} radius={42} color={"var(--accent-teal)"} phase="hub" />
+            </g>
+          )}
+
           <g
             className="em-circle-node"
             role="button"

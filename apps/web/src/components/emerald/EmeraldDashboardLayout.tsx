@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Calendar, Clock, Server } from "lucide-react";
-import { fmtAge, fmtDurationCompact, fmtPct, fmtShortTime, fmtTime } from "../../lib/format";
+import { fmtAge, fmtDurationCompact, fmtPct, fmtShortTime } from "../../lib/format";
 import {
   CHART_RANGE_TITLES,
   type DashboardViewModels,
@@ -58,7 +58,7 @@ export function EmeraldDashboardLayout({ vm, chartRange, onChangeChartRange, ems
   });
 
   const espStatus = espControlStatus(vm.system.components.aux1);
-  const auxDetail = vm.system.components.aux1?.detail;
+  const auxDetail = espStatus.realControlValue === "N/D" ? undefined : vm.system.components.aux1?.detail;
   const isNativeSelfUse =
     auxDetail?.operating_mode === "SHADOW" || auxDetail?.live_delegated_native === true;
 
@@ -97,14 +97,13 @@ export function EmeraldDashboardLayout({ vm, chartRange, onChangeChartRange, ems
       {/* TALL CONTEXTUAL EMERALD HEADER */}
       <EmeraldPageHeader
         title="Dashboard Live"
-        subtitle="Flussi energetici e regolazione dell’impianto"
         badges={
           <>
             <span className="em-header-clock mono">
               <Calendar size={14} aria-hidden="true" />
               <span>{dateLabel}</span>
               <Clock size={14} aria-hidden="true" />
-              <strong>{fmtTime(vm.generatedAt, vm.timezone)}</strong>
+              <strong>{new Date(vm.generatedAt).toLocaleTimeString("it-IT", { timeZone: vm.timezone })}</strong>
             </span>
             <EmeraldStatusPill tone={vm.telStateClass} label={telStateLabel} />
             <EmeraldStatusPill tone={headerStrategyTone} label={headerStrategyLabel} title={headerStrategyTitle} />
@@ -119,9 +118,16 @@ export function EmeraldDashboardLayout({ vm, chartRange, onChangeChartRange, ems
             aria-label="Mostra stato impianto completo"
           >
             <Server size={15} />
-            <span>Stato impianto</span>
+            <span>Diagnostica</span>
           </button>
         }
+      />
+
+      <EmeraldKpiSection
+        kpis={vm.kpis}
+        battPowerW={tel?.battery_w}
+        formulas={vm.raw.kpi_today?.formulas}
+        section="daily"
       />
 
       {/* ROW 1: 65% RADIAL ENERGY MONITOR / 35% HIERARCHICAL DECISION CARD */}
@@ -173,6 +179,7 @@ export function EmeraldDashboardLayout({ vm, chartRange, onChangeChartRange, ems
                     <button
                       key={key}
                       type="button"
+                      aria-pressed={chartRange === key}
                       className={`seg-btn ${chartRange === key ? "active" : ""}`}
                       onClick={() => onChangeChartRange(key)}
                     >
@@ -201,14 +208,6 @@ export function EmeraldDashboardLayout({ vm, chartRange, onChangeChartRange, ems
         </div>
       </section>
 
-      <h2 className="em-card-title">Energia di oggi</h2>
-      <EmeraldKpiSection
-        kpis={vm.kpis}
-        battPowerW={tel?.battery_w}
-        formulas={vm.raw.kpi_today?.formulas}
-        section="daily"
-      />
-
       {/* SLEEK COVERAGE & DATA QUALITY RIBBON */}
       <section className="em-coverage-ribbon" aria-label="Copertura e qualità acquisizione dati">
         <div className="em-cov-left">
@@ -233,7 +232,7 @@ export function EmeraldDashboardLayout({ vm, chartRange, onChangeChartRange, ems
           <span className="em-cov-chip">Gap: {fmtDurationCompact(cov.gapSeconds)}</span>
           <span className="em-cov-chip">Invalidi: {cov.invalidSamples}</span>
           {cov.unavailableSeconds > 0 && (
-            <span className="em-cov-chip em-cov-chip-err">Unavailable: {fmtDurationCompact(cov.unavailableSeconds)}</span>
+            <span className="em-cov-chip em-cov-chip-err">Non disponibili: {fmtDurationCompact(cov.unavailableSeconds)}</span>
           )}
         </div>
       </section>

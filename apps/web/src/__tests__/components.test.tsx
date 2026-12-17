@@ -141,6 +141,17 @@ describe("formatting preserves null without substituting zero", () => {
 });
 
 describe("EmeraldDecisionCard mode badge", () => {
+  it("does not present an unknown ESP mode as a simulation", () => {
+    const vm = buildDashboardViewModels(SAMPLE_LIVE, [], getChartPalette("emerald", "dark"), "6h");
+    const { container } = render(
+      <MemoryRouter>
+        <EmeraldDecisionCard decision={vm.decision} />
+      </MemoryRouter>
+    );
+    expect(container).toHaveTextContent("Modalità N/D");
+    expect(container).not.toHaveTextContent("SHADOW");
+  });
+
   it("shows LIVE · Self-Use Nativo when operating LIVE with native delegation", () => {
     const vm = buildDashboardViewModels(SAMPLE_LIVE, [], getChartPalette("emerald", "dark"), "6h");
     render(

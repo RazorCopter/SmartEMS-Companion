@@ -75,7 +75,7 @@ export function StatusIsland({
       >
         <span className={`em-island-dot em-dot-${tone}`} aria-hidden="true" />
         <span className="em-island-label">
-          {anyOffline ? "Canale offline" : espStatus === "online" ? "ESP32 Live" : "Stato Sistema"}
+          {anyOffline ? "Canale offline" : espStatus === "online" ? "ESP online" : "Stato Sistema"}
         </span>
         <motion.span
           animate={{ rotate: open ? 180 : 0 }}

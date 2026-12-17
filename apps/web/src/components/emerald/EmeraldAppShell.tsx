@@ -1,6 +1,6 @@
 import { version as companionVersion } from "../../../package.json";
-import { useState } from "react";
-import { NavLink, Outlet } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { motion } from "motion/react";
 import {
   Activity,
@@ -16,6 +16,7 @@ import {
   LogOut,
   Menu,
   Moon,
+  Search,
   Server,
   Settings,
   ShieldCheck,
@@ -26,7 +27,7 @@ import type { AuthUser } from "../../lib/api";
 
 export interface ShellSystemStatus {
   grid_batt_skew_ms?: number | null;
-  components?: Record<string, { status: string; detail?: Record<string, unknown> }>;
+  components?: Record<string, { status: string; recorded_at?: string | null; detail?: Record<string, unknown> }>;
 }
 
 export interface AppShellProps {
@@ -38,6 +39,7 @@ export interface AppShellProps {
 }
 import { useTheme } from "../../theme/useTheme";
 import { springSnappy } from "../../lib/motionPresets";
+import { espModeLabel } from "./espModeLabel";
 import { StatusIsland } from "./StatusIsland";
 
 const NAV_GROUPS = [
@@ -91,6 +93,29 @@ export function EmeraldAppShell({ user, system, theme, onToggleTheme, onLogout }
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileSystemDrawerOpen, setMobileSystemDrawerOpen] = useState(false);
 
+  const finder = useRef<HTMLDialogElement>(null);
+  const search = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState("");
+  const navigate = useNavigate();
+  const matches = FLAT_NAV.filter(({ label }) => label.toLowerCase().includes(query.trim().toLowerCase()));
+
+  function openFinder() {
+    setQuery("");
+    finder.current?.showModal();
+    search.current?.focus();
+  }
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "k") return;
+      if (document.querySelector('dialog[open], [role="dialog"]')) return;
+      event.preventDefault();
+      openFinder();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   const comps = system?.components ?? {};
   const espStatus = comps.esp32?.status;
   const mqttStatus = comps.mqtt?.status;
@@ -125,7 +150,7 @@ export function EmeraldAppShell({ user, system, theme, onToggleTheme, onLogout }
               {!collapsed && (
                 <div>
                   <div className="em-brand-title">Afore EMS</div>
-                  <div className="em-brand-sub">Home Energy Management</div>
+                  <div className="em-brand-sub">Companion</div>
                 </div>
               )}
             </div>
@@ -139,6 +164,10 @@ export function EmeraldAppShell({ user, system, theme, onToggleTheme, onLogout }
             </button>
           </div>
 
+          <button type="button" className="em-find" onClick={openFinder} aria-label="Cerca pagina" aria-keyshortcuts="Control+k Meta+k">
+            <Search size={16} />
+            {!collapsed && <>Cerca pagina <kbd>Ctrl K</kbd></>}
+          </button>
           <nav className="em-nav" aria-label="Destinazioni principali">
             {NAV_GROUPS.map((grp) => (
               <div key={grp.group} className="em-nav-group">
@@ -246,6 +275,29 @@ export function EmeraldAppShell({ user, system, theme, onToggleTheme, onLogout }
       </aside>
 
       {/* MAIN CONTENT AREA */}
+      <dialog ref={finder} className="em-finder" aria-label="Cerca pagina"
+        onClick={(event) => { if (event.target === event.currentTarget) finder.current?.close(); }}>
+        <div>
+          <form onSubmit={(event) => {
+            event.preventDefault();
+            if (matches.length) {
+              finder.current?.close();
+              navigate(matches[0].to);
+            }
+          }}>
+            <Search size={20} />
+            <input ref={search} value={query} onChange={(event) => setQuery(event.target.value)}
+              placeholder="Cerca una pagina…" aria-label="Nome pagina" />
+            <button type="button" className="btn" aria-label="Chiudi ricerca" onClick={() => finder.current?.close()}><X size={18} /></button>
+          </form>
+          {matches.map(({ label, to, icon: Icon }) => (
+            <NavLink key={to} to={to} className="em-nav-item" onClick={() => finder.current?.close()}>
+              <Icon size={18} /> {label}
+            </NavLink>
+          ))}
+          {!matches.length && <p role="status">Nessuna pagina trovata</p>}
+        </div>
+      </dialog>
       <div className="em-main-wrap">
         {/* Compact Emerald Mobile Header with Stato Impianto Drawer trigger */}
         <header className="em-mobile-header">
@@ -354,7 +406,7 @@ export function EmeraldAppShell({ user, system, theme, onToggleTheme, onLogout }
                 <div className="em-node-detail-list">
                   <div className="em-node-detail-row">
                     <span className="em-node-detail-k">Stato generale</span>
-                    <strong className="em-node-detail-v">{anyOffline ? "Attenzione" : "Operativo"}</strong>
+                    <strong className="em-node-detail-v">{anyOffline || Object.values(comps).some((c) => c.status === "degraded") ? "Attenzione" : [espStatus, mqttStatus, haStatus].every((s) => s === "online") ? "Operativo" : "N/D"}</strong>
                   </div>
                   <div className="em-node-detail-row">
                     <span className="em-node-detail-k">ESP32</span>
@@ -370,11 +422,11 @@ export function EmeraldAppShell({ user, system, theme, onToggleTheme, onLogout }
                   </div>
                   <div className="em-node-detail-row">
                     <span className="em-node-detail-k">Modalità</span>
-                    <strong className="em-node-detail-v">SHADOW · 0 scritture Modbus</strong>
+                    <strong className="em-node-detail-v">{espModeLabel({ recorded_at: comps.aux1?.recorded_at ?? null, detail: comps.aux1?.detail ?? {} })}</strong>
                   </div>
                   <div className="em-node-detail-row">
                     <span className="em-node-detail-k">AUX1</span>
-                    <strong className="em-node-detail-v">{String(comps.aux1?.detail?.aux1 ?? "OFF")}</strong>
+                    <strong className="em-node-detail-v">{String(comps.aux1?.detail?.aux1 ?? "N/D")}</strong>
                   </div>
                 </div>
               </div>

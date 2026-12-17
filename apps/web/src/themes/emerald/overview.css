@@ -1,42 +1,16 @@
 /* Companion surfaces and navigation */
+/* Use the original night-blue surfaces and cyan controls from tokens.css. */
 :root[data-style="emerald"][data-theme="dark"] {
-  --bg-canvas: #080f14;
-  --bg-sidebar: #0c151c;
-  --bg-surface: #111d26;
-  --bg-surface-2: #172630;
-  --bg-elevated: #20333f;
-  --bg-inset: #0d171f;
-  --border-subtle: #ffffff17;
-  --border-strong: #ffffff30;
-  --text-secondary: #becdd6;
-  --text-muted: #93a8b7;
-  --accent-teal: #52e5b3;
-  --accent-teal-hover: #93f6d5;
-  --accent-teal-soft: #52e5b31a;
-  --battery-color: #52e5b3;
-  --pv-color: #ffca60;
-  --home-color: #c3a2ff;
-  --grid-color: #69bfff;
+  --text-muted: #8496ae;
 }
 :root[data-style="emerald"][data-theme="light"] {
-  --accent-teal: #00745c;
-  --accent-teal-hover: #006650;
-  --accent-teal-soft: #00896414;
+  --accent-teal: #036998;
   --text-muted: #526579;
 }
-.em-shell {
-  background-image: radial-gradient(ellipse 75% 460px at 48% 0, var(--accent-teal-soft), transparent);
-}
 .em-shell .em-sidebar { gap: 24px; overflow-y: auto; height: 100dvh; }
-.em-shell .em-brand-mark { background: #102e2a; border-radius: 12px; }
 .em-shell .em-brand-title { font-size: 18px; }
 .em-shell .em-brand-sub { font-size: 13px; letter-spacing: .04em; }
-.em-shell .em-nav-item.active {
-  background: var(--accent-teal-soft);
-  border-color: transparent;
-  box-shadow: none;
-}
-.em-shell .em-nav-active-bg { background: none; }
+.em-shell .em-nav-active-bg { background: var(--accent-teal-soft); border-color: var(--border-strong); }
 .em-find, .em-finder form {
   display: flex;
   align-items: center;
@@ -78,21 +52,16 @@
 .em-shell .em-header-clock { border: none; background: none; padding-inline: 0; color: var(--text-secondary); }
 .em-shell .em-status-pill { border-radius: 8px; font-weight: 600; }
 .em-shell .em-card {
-  background: var(--bg-surface);
   border-radius: 18px;
-  box-shadow: 0 4px 14px #00000008;
   backdrop-filter: none;
 }
 .em-shell .em-card::before, .em-shell .em-card::after { content: none; }
 .em-shell .em-card-title {
-  color: var(--text-primary);
+  color: var(--accent-teal);
   text-transform: none;
   letter-spacing: -.025em;
   font-size: 1.075rem;
   font-weight: 680;
-}
-.em-shell .em-monitor-card {
-  background: radial-gradient(ellipse at 50% 56%, var(--accent-teal-soft), transparent 66%), var(--bg-surface);
 }
 .em-monitor-card .em-monitor-header { align-items: center; }
 .em-monitor-card .em-house-orb-wrap { opacity: .36; }
@@ -100,7 +69,6 @@
 .em-monitor-card .em-radial-svg { max-height: 410px; }
 .em-decision-card dd { margin-inline-start: 0; }
 .em-decision-card .em-dec-tile { border-radius: 12px; }
-.em-decision-card .em-dec-hero { background: var(--accent-teal-soft); }
 .em-chart-panel .seg-btn { min-height: 34px; }
 .em-system-panel { container: system / inline-size; }
 @container system (width < 350px) {
@@ -120,12 +88,7 @@
   container: daily / inline-size;
   gap: 5px;
   padding: 15px 16px;
-  background: linear-gradient(115deg, var(--wash), transparent 70%), var(--bg-surface);
 }
-.em-kpi-spark-card:nth-child(1) { --wash: var(--pv-soft); }
-.em-kpi-spark-card:nth-child(2) { --wash: var(--home-soft); }
-.em-kpi-spark-card:nth-child(3) { --wash: var(--grid-soft); }
-.em-kpi-spark-card:nth-child(4) { --wash: var(--battery-soft); }
 .em-kpi-spark-card .em-spark-unit { letter-spacing: 0; }
 .em-spark-extra { font-size: 12px; color: var(--text-secondary); }
 .em-kpi-spark-card .em-spark-foot { margin-top: auto; }

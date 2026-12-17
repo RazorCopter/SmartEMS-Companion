@@ -1,4 +1,4 @@
-export type TimeRange = "today" | "yesterday" | "3d" | "7d" | "30d" | "12m" | "custom";
+export type TimeRange = "15m" | "1h" | "today" | "yesterday" | "3d" | "7d" | "30d" | "12m" | "custom";
 
 export function fmtWatts(w: number | null | undefined, unit: "W" | "kW" = "kW"): string {
   if (w == null || !Number.isFinite(w)) return "Non disponibile";
@@ -91,6 +91,7 @@ export function reasonLabel(r: string | null | undefined): string {
     UNREACHABLE_AT_CURRENT_LIMIT: "Target SOC non raggiungibile entro i limiti correnti",
     NATIVE_OBSERVATION: "Gestione nativa inverter",
     SAFE_REQUESTED: "Modalità sicura attiva",
+    SOC_LIMIT: "Limite sullo stato di carica (SOC)",
     SOC_RESERVE: "Riserva SOC raggiunta: scarica bloccata",
     SOC_CEILING: "Limite superiore SOC raggiunto: carica ridotta",
     POWER_LIMIT: "Limite massimo di potenza applicato",

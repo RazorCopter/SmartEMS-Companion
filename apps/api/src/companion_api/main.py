@@ -74,6 +74,7 @@ from .queries import (
     query_comparison_summary,
     query_coverage_summary,
     query_decisions_and_intervals,
+    query_decision_series,
     query_economics_summary,
     query_native_transitions,
     query_energy_kpi,
@@ -580,7 +581,7 @@ async def history(
 @app.get("/api/v1/decisions")
 async def decisions(
     request: Request,
-    range: str = Query(default="today", pattern="^(today|yesterday|3d|7d|30d|12m|custom)$"),
+    range: str = Query(default="today", pattern="^(15m|1h|today|yesterday|3d|7d|30d|12m|custom)$"),
     start: str | None = None,
     end: str | None = None,
     strategy: str | None = None,
@@ -606,6 +607,29 @@ async def decisions(
     base_topic = _merge_mqtt_config(cfg, mqtt_config.value_json if mqtt_config else None)["base_topic"]
     result["native_transitions"] = await query_native_transitions(db, f"{base_topic}/system/manual", s, e)
     return result
+
+
+@app.get("/api/v1/decisions/series")
+async def decision_series(
+    request: Request,
+    range: str = Query(default="today", pattern="^(15m|1h|today|yesterday|3d|7d|custom)$"),
+    start: str | None = None,
+    end: str | None = None,
+    strategy: str | None = None,
+    safety_only: bool = False,
+    _user: SessionInfo = Depends(require_viewer),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    cfg: ApiSettings = request.app.state.settings
+    if range == "custom" and not (start and end):
+        raise HTTPException(422, "Indicare inizio e fine")
+    try:
+        s, e, _ = resolve_window(range, tz_name=cfg.companion_timezone, start_iso=start, end_iso=end)
+    except ValueError as exc:
+        raise HTTPException(422, "Intervallo non valido") from exc
+    if e <= s:
+        raise HTTPException(422, "La fine deve seguire l'inizio")
+    return await query_decision_series(db, cfg.device_id, s, e, range, strategy, safety_only)
 
 
 @app.get("/api/v1/decisions/{decision_id}")
@@ -676,7 +700,7 @@ async def decision_detail(
 @app.get("/api/v1/events")
 async def events(
     request: Request,
-    range: str = Query(default="today", pattern="^(today|yesterday|3d|7d|30d|12m|custom)$"),
+    range: str = Query(default="today", pattern="^(15m|1h|today|yesterday|3d|7d|30d|12m|custom)$"),
     start: str | None = None,
     end: str | None = None,
     event_type: str | None = None,

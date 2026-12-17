@@ -94,7 +94,7 @@ docker compose up -d --build
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install -e packages/energy-domain -e database -e apps/api -e apps/collector pytest
+pip install -e packages/energy-domain -e database -e apps/api -e apps/collector pytest pytest-asyncio aiosqlite
 pytest tests/test_api_and_pdf.py -q
 ```
 

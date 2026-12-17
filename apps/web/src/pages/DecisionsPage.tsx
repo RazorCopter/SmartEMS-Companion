@@ -1,19 +1,11 @@
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import type { EChartsOption } from "echarts";
+import { DecisionChart } from "../components/DecisionChart";
 import { ChevronDown, X } from "lucide-react";
 import { apiFetch, rangeQuery } from "../lib/api";
 import { fmtTime, fmtWatts, reasonLabel, strategyLabel, type TimeRange } from "../lib/format";
-import { EChart } from "../components/EChart";
 import { PageHeader } from "../components/shared/PageHeader";
-import {
-  bklitAreaGradient,
-  bklitAxisLineClean,
-  bklitLineEnhancement,
-  bklitTooltipConfig,
-} from "../lib/bklitChartTheme";
-import { useTheme } from "../theme/useTheme";
 
 const STRATEGY_COLORS: Record<string, { bg: string; fg: string; ring: string }> = {
   SELF_USE: { bg: "rgba(16, 185, 129, 0.16)", fg: "#34d399", ring: "#10b981" },
@@ -25,6 +17,8 @@ const STRATEGY_COLORS: Record<string, { bg: string; fg: string; ring: string }> 
 };
 
 const DECISION_RANGES = [
+  ["15m", "15 min"],
+  ["1h", "1 ora"],
   ["today", "Oggi"],
   ["yesterday", "Ieri"],
   ["3d", "3g"],
@@ -39,6 +33,7 @@ interface CompactInterval {
   ended_at: string;
   duration_s: number;
   decision_count: number;
+  clipped?: boolean;
 }
 
 function fmtDurHm(seconds: number): string {
@@ -133,6 +128,7 @@ function mergeStrategyIntervals(raw: any[]): CompactInterval[] {
       }
       previous.duration_s = (Date.parse(previous.ended_at) - Date.parse(previous.started_at)) / 1000;
       previous.decision_count += interval.decision_count;
+      previous.clipped ||= interval.clipped;
     } else {
       phases.push({
         id: String(interval.id),
@@ -141,6 +137,7 @@ function mergeStrategyIntervals(raw: any[]): CompactInterval[] {
         ended_at: interval.ended_at,
         duration_s: interval.duration_s,
         decision_count: interval.decision_count,
+        clipped: interval.clipped,
       });
     }
   }
@@ -148,14 +145,16 @@ function mergeStrategyIntervals(raw: any[]): CompactInterval[] {
 }
 
 export function DecisionsPage() {
-  const { chartPalette } = useTheme();
+  const [zoom, setZoom] = useState<[number, number] | null>(null);
   const [searchParams] = useSearchParams();
   const [range, setRange] = useState<TimeRange>("today");
   const [editCustom, setEditCustom] = useState(false);
   const [customStart, setCustomStart] = useState("");
   const [customEnd, setCustomEnd] = useState("");
   const [appliedDates, setAppliedDates] = useState({ start: "", end: "" });
-  const windowQuery = rangeQuery(range, appliedDates.start, appliedDates.end);
+  const windowQuery = zoom
+    ? rangeQuery("custom", new Date(zoom[0]).toISOString(), new Date(zoom[1]).toISOString())
+    : rangeQuery(range, appliedDates.start, appliedDates.end);
   const validCustom = Date.parse(customStart) < Date.parse(customEnd);
   const [strategyFilter, setStrategyFilter] = useState<string>("");
   const [safetyOnly, setSafetyOnly] = useState(false);
@@ -163,15 +162,14 @@ export function DecisionsPage() {
   const [openEventDays, setOpenEventDays] = useState<Record<string, boolean>>({});
   const [selectedId, setSelectedId] = useState<string | null>(() => searchParams.get("id"));
 
+  const filters = new URLSearchParams(windowQuery);
+  if (strategyFilter) filters.set("strategy", strategyFilter);
+  if (safetyOnly) filters.set("safety_only", "true");
+  const decisionParams = filters.toString();
+
   const decQuery = useQuery({
-    queryKey: ["decisions", windowQuery, strategyFilter, safetyOnly],
-    queryFn: () => {
-      const p = new URLSearchParams(windowQuery);
-      p.set("limit", "250");
-      if (strategyFilter) p.set("strategy", strategyFilter);
-      if (safetyOnly) p.set("safety_only", "true");
-      return apiFetch<any>(`/api/v1/decisions?${p.toString()}`);
-    },
+    queryKey: ["decisions", decisionParams],
+    queryFn: () => apiFetch<any>(`/api/v1/decisions?${decisionParams}&limit=80`),
     refetchInterval: 10000,
   });
 
@@ -187,8 +185,16 @@ export function DecisionsPage() {
     enabled: Boolean(selectedId),
   });
 
-  const decisions: any[] = [...(decQuery.data?.decisions ?? [])].reverse();
-  const intervals: any[] = decQuery.data?.intervals ?? [];
+  const intervals: any[] = useMemo(() => {
+    const data = decQuery.data;
+    if (!data?.start || !data?.end) return data?.intervals ?? [];
+    return data.intervals.map((iv: CompactInterval) => {
+      const start = Math.max(Date.parse(data.start), Date.parse(iv.started_at));
+      const end = Math.min(Date.parse(data.end), Date.parse(iv.ended_at ?? data.end));
+      return { ...iv, started_at: new Date(start).toISOString(), ended_at: new Date(end).toISOString(),
+        duration_s: (end - start) / 1000, clipped: start !== Date.parse(iv.started_at) || end !== Date.parse(iv.ended_at) };
+    }).filter((iv: CompactInterval) => iv.duration_s >= 0);
+  }, [decQuery.data]);
   const timelineSteps = useMemo(
     () => mergeStrategyIntervals(intervals),
     [intervals],
@@ -196,50 +202,6 @@ export function DecisionsPage() {
   const events: any[] = evQuery.data?.events ?? [];
   const nativeTransitions: { occurred_at: string; delegated: boolean }[] =
     decQuery.data?.native_transitions ?? [];
-
-  const chartOption: EChartsOption = useMemo(() => {
-    return {
-      tooltip: bklitTooltipConfig(chartPalette),
-      legend: {
-        top: 0,
-        textStyle: { color: chartPalette.textSecondary, fontSize: 11 },
-        selected: {
-          "Candidato": false,
-          "Envelope Max": false,
-          "Envelope Min": false,
-        },
-      },
-      dataZoom: [{ type: "inside", start: 0, end: 100 }],
-      grid: { top: 44, right: 20, bottom: 32, left: 58 },
-      xAxis: {
-        type: "category",
-        ...bklitAxisLineClean,
-        data: decisions.map((d) => new Date(d.source_timestamp).toLocaleTimeString("it-IT", { timeZone: "Europe/Rome" })),
-        axisLabel: { color: chartPalette.axisLabel, fontSize: 10 },
-      },
-      yAxis: {
-        type: "value",
-        name: "W",
-        scale: true,
-        ...bklitAxisLineClean,
-        axisLabel: {
-          color: chartPalette.axisLabel,
-          fontSize: 10,
-          formatter: (v: number) => (Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(1)}k` : `${Math.round(v)} W`),
-        },
-        splitLine: { lineStyle: { color: "rgba(148, 163, 184, 0.08)", type: "dashed" } },
-      },
-      series: [
-        { name: "Candidato", type: "line", ...bklitLineEnhancement(chartPalette.candidate, 0.28), connectNulls: false, lineStyle: { color: chartPalette.candidate, width: 1.5, type: "dotted" }, itemStyle: { color: chartPalette.candidate }, data: decisions.map((d) => d.candidate_w) },
-        { name: "Safety-limited", type: "line", ...bklitLineEnhancement(chartPalette.safety, 0.28), connectNulls: false, lineStyle: { color: chartPalette.safety, width: 2 }, itemStyle: { color: chartPalette.safety }, data: decisions.map((d) => d.limited_w) },
-        { name: "Simulato ESP", type: "line", ...bklitLineEnhancement(chartPalette.shadow, 0.34), connectNulls: false, lineStyle: { color: chartPalette.shadow, width: 2.4 }, itemStyle: { color: chartPalette.shadow }, areaStyle: { color: bklitAreaGradient(chartPalette.shadow, 0.22, 0.0) }, data: decisions.map((d) => d.simulated_w) },
-        { name: "Batteria misurata", type: "line", ...bklitLineEnhancement(chartPalette.battery, 0.34), connectNulls: false, lineStyle: { color: chartPalette.battery, width: 2 }, itemStyle: { color: chartPalette.battery }, areaStyle: { color: bklitAreaGradient(chartPalette.battery, 0.14, 0.0) }, data: decisions.map((d) => d.battery_w) },
-        { name: "Rete misurata", type: "line", ...bklitLineEnhancement(chartPalette.grid, 0.3), connectNulls: false, lineStyle: { color: chartPalette.grid, width: 1.5 }, itemStyle: { color: chartPalette.grid }, data: decisions.map((d) => d.grid_w) },
-        { name: "Envelope Max", type: "line", showSymbol: false, connectNulls: false, lineStyle: { color: chartPalette.safety, width: 1, type: "dashed" }, itemStyle: { color: chartPalette.safety }, data: decisions.map((d) => d.safety_max_w) },
-        { name: "Envelope Min", type: "line", showSymbol: false, connectNulls: false, lineStyle: { color: chartPalette.safety, width: 1, type: "dashed" }, itemStyle: { color: chartPalette.safety }, data: decisions.map((d) => d.safety_min_w) },
-      ],
-    };
-  }, [decisions, chartPalette]);
 
   const activeDetail = detailQuery.data;
 
@@ -268,11 +230,12 @@ export function DecisionsPage() {
             <button
               type="button"
               className={`btn ${safetyOnly ? "primary" : ""}`}
+              aria-pressed={safetyOnly}
               onClick={() => setSafetyOnly((v) => !v)}
             >
               Solo Safety
             </button>
-            <div className="seg-group">
+            <div className="seg-group" style={{ flexWrap: "wrap" }}>
               {DECISION_RANGES.map(([value, label]) => {
                 const active = value === (editCustom ? "custom" : range);
                 return (
@@ -283,7 +246,7 @@ export function DecisionsPage() {
                     aria-pressed={active}
                     onClick={() => {
                       setEditCustom(value === "custom");
-                      if (value !== "custom") setRange(value);
+                      if (value !== "custom") { setZoom(null); setRange(value); }
                     }}
                   >
                     {label}
@@ -296,6 +259,12 @@ export function DecisionsPage() {
       />
 
 
+      {zoom && (
+        <div className="card-header" style={{ flexWrap: "wrap" }}>
+          <strong>Zoom · {fmtTime(new Date(zoom[0]).toISOString())} – {fmtTime(new Date(zoom[1]).toISOString())}</strong>
+          <button type="button" className="btn" onClick={() => setZoom(null)}>Torna al periodo intero</button>
+        </div>
+      )}
       {editCustom && (
         <form
           className="card"
@@ -303,6 +272,7 @@ export function DecisionsPage() {
           onSubmit={(event) => {
             event.preventDefault();
             if (!validCustom) return;
+            setZoom(null);
             setAppliedDates({ start: customStart, end: customEnd });
             setRange("custom");
           }}
@@ -325,7 +295,7 @@ export function DecisionsPage() {
           <div>
             <h2 className="card-title">Timeline Strategie</h2>
             <p className="card-sub">
-              {Math.max(0, timelineSteps.length - 1)} cambi di strategia
+              {timelineSteps.length === 2 ? "1 cambio" : Math.max(0, timelineSteps.length - 1) + " cambi"} di strategia · Seleziona una fase per ingrandire
             </p>
           </div>
         </div>
@@ -390,7 +360,9 @@ export function DecisionsPage() {
                 );
 
                 const cardBody = (
-                  <div className="st-card">
+                  <button type="button" className="st-card" style={{ textAlign: "left", cursor: "pointer", color: "inherit", font: "inherit" }}
+                    title="Ingrandisci questo intervallo" disabled={!iv.ended_at || Date.parse(iv.ended_at) <= startMs}
+                    onClick={() => setZoom([startMs, Date.parse(iv.ended_at)])}>
                     <div className="st-time-row">
                       <span className="st-time mono">{startHm}</span>
                       <span className={`st-day-pill mono ${isNewDay ? "new-day" : ""}`}>{startDayBadge}</span>
@@ -404,9 +376,9 @@ export function DecisionsPage() {
                       </span>
                     </div>
                     <div className="st-sub">
-                      {iv.decision_count.toLocaleString("it-IT")} decisioni
+                      {iv.clipped ? "Intervallo parziale" : iv.decision_count.toLocaleString("it-IT") + " decisioni"}
                     </div>
-                  </div>
+                  </button>
                 );
 
                 return (
@@ -451,18 +423,15 @@ export function DecisionsPage() {
         )}
       </section>
 
-      <section className="card">
-        <div className="card-header">
-          <h2 className="card-title">Candidato vs Safety-Limited vs Setpoint Simulato vs Reale</h2>
-        </div>
-        <EChart option={chartOption} height={300} ariaLabel="Grafico decisioni EMS e envelope Safety" />
-      </section>
+      <DecisionChart key={decisionParams} params={decisionParams} intervals={intervals}
+        colors={STRATEGY_COLORS} onZoom={setZoom} onSelect={setSelectedId}
+        onReset={zoom ? () => setZoom(null) : undefined} />
 
       <section className="grid-2">
         <article className="card">
           <div className="card-header">
             <h2 className="card-title">Registro Decisioni</h2>
-            <span className="badge simulated">Seleziona riga per dettagli</span>
+            <span className="badge simulated">Ultime 80 · Seleziona per i dettagli</span>
           </div>
           <div className="table-wrap" style={{ maxHeight: 380 }}>
             <table className="data-table resp-cards">

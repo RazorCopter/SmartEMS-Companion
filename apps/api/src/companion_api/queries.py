@@ -205,6 +205,8 @@ def resolve_window(
     local_now = now.astimezone(tz)
     today_start = local_now.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
 
+    if range_name == "15m":
+        return now - timedelta(minutes=15), now, "1s"
     if range_name == "1h":
         return now - timedelta(hours=1), now, "1m"
     if range_name == "3h":
@@ -1020,6 +1022,81 @@ async def query_native_transitions(
     ]
 
 
+def _decision_query(
+    columns: list[Any], device_id: str, start: datetime, end: datetime,
+    strategy: str | None, safety_only: bool,
+):
+    q = select(*columns).where(
+        EmsDecision.device_id == device_id,
+        EmsDecision.source_timestamp >= start,
+        EmsDecision.source_timestamp <= end,
+    )
+    if strategy:
+        q = q.where(EmsDecision.strategy == strategy)
+    if safety_only:
+        q = q.where(EmsDecision.safety_reason != "NONE")
+
+    return q
+
+
+_POWER_FIELDS = ("candidate_w", "limited_w", "simulated_w", "battery_w", "grid_w",
+                 "safety_min_w", "safety_max_w")
+
+
+def decision_step(seconds: float, period: str) -> int:
+    if period in ("today", "yesterday"):
+        return 60
+    if seconds <= 900:
+        return 1
+    if seconds <= 3600:
+        return 5
+    if seconds <= 90000:
+        return 60
+    if seconds <= 259200:
+        return 180
+    return max(300, math.ceil(seconds / (2100 * 60)) * 60)
+
+
+async def query_decision_series(
+    session: AsyncSession, device_id: str, start: datetime, end: datetime,
+    period: str, strategy: str | None = None, safety_only: bool = False,
+) -> dict[str, Any]:
+    step = decision_step((end - start).total_seconds(), period)
+    d = EmsDecision
+    ts = d.source_timestamp
+    # Keep sub-second timestamps and sequence IDs at the finest resolution.
+    if step == 1:
+        cols = [ts, d.boot_id, d.seq, d.soc, d.reason, d.safety_reason, d.strategy,
+                *(getattr(d, key) for key in _POWER_FIELDS)]
+        q = _decision_query(cols, device_id, start, end, strategy, safety_only).order_by(ts, d.seq)
+    else:
+        slot = func.floor(func.extract("epoch", ts) / float(step)).label("slot")
+        cols = [slot, func.min(ts).label("source_timestamp"), func.max(ts).label("last"),
+                func.count().label("count"), func.avg(d.soc).label("soc")]
+        for field in (d.reason, d.safety_reason, d.strategy):
+            cols.extend([func.min(field).label(field.key), func.max(field).label(field.key + "_max")])
+        for key in _POWER_FIELDS:
+            field = getattr(d, key)
+            cols.extend([func.avg(field).label(key), func.min(field).label(key + "_min"),
+                         func.max(field).label(key + "_max")])
+        q = _decision_query(cols, device_id, start, end, strategy, safety_only)
+        q = q.group_by("slot").order_by("slot")
+
+    points = []
+    for row in (await session.execute(q)).mappings():
+        point = dict(row)
+        if step == 1:
+            point["id"] = f"{point.pop('boot_id')}:{point.pop('seq')}"
+            point["count"] = 1
+        else:
+            point.pop("slot")
+            for key in ("reason", "safety_reason", "strategy"):
+                if point.pop(key + "_max") != point[key]:
+                    point[key] = "MIXED"
+        points.append(point)
+    return {"start": start, "end": end, "step": step, "points": points}
+
+
 async def query_decisions_and_intervals(
     session: AsyncSession,
     device_id: str,
@@ -1031,15 +1108,7 @@ async def query_decisions_and_intervals(
     limit: int = 200,
     offset: int = 0,
 ) -> dict[str, Any]:
-    q = select(EmsDecision).where(
-        EmsDecision.device_id == device_id,
-        EmsDecision.source_timestamp >= start,
-        EmsDecision.source_timestamp <= end,
-    )
-    if strategy:
-        q = q.where(EmsDecision.strategy == strategy)
-    if safety_only:
-        q = q.where(EmsDecision.safety_reason != "NONE")
+    q = _decision_query([EmsDecision], device_id, start, end, strategy, safety_only)
 
     total = (await session.execute(select(func.count()).select_from(q.subquery()))).scalar_one()
     rows = (
@@ -1061,6 +1130,8 @@ async def query_decisions_and_intervals(
     ).scalars().all()
 
     return {
+        "start": start,
+        "end": end,
         "total": int(total),
         "limit": limit,
         "offset": offset,

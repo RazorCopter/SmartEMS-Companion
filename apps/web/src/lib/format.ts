@@ -85,8 +85,8 @@ export function reasonLabel(r: string | null | undefined): string {
     DEADBAND_OR_RAMP: "Bilanciamento stabile (deadband/rampa)",
     CAPTURE_CHARGE_FIRST: "Cattura solare massima (Charge First fino al 100%)",
     GENTLE_TARGET_CHARGE: "Carica dolce modulata verso orario obiettivo",
-    FULL_SOC_HOLD_5M: "Mantenimento al 100% per bilanciamento celle (5 min)",
-    FULL_SOC_5MIN_COMPLETE: "100% completato (5 min): passaggio a Self Use",
+    FULL_SOC_HOLD_5M: "Verifica continua di carica completa",
+    FULL_SOC_5MIN_COMPLETE: "Carica completa confermata · Passaggio a Self Use",
     MAINTENANCE_HOLD: "Mantenimento carica batteria",
     UNREACHABLE_AT_CURRENT_LIMIT: "Target SOC non raggiungibile entro i limiti correnti",
     NATIVE_OBSERVATION: "Gestione nativa inverter",
@@ -156,14 +156,14 @@ export function humanDecisionDetail(
   if (primaryCode === "GENTLE_TARGET_CHARGE") {
     return {
       title,
-      subtitle: `${socTxt} · Carica modulata agli ampere minimi per completare il 100% entro l'orario obiettivo`,
+      subtitle: `${socTxt} · Potenza modulata in base all’energia mancante e al tempo disponibile`,
       tone: "normal",
     };
   }
   if (primaryCode === "FULL_SOC_HOLD_5M" || primaryCode === "FULL_SOC_5MIN_COMPLETE") {
     return {
       title,
-      subtitle: `${socTxt} · Bilanciamento finale 5 min al 100% prima del ritorno in Self Use`,
+      subtitle: `${socTxt} · Verifica del tempo consecutivo a piena carica prima di Self Use`,
       tone: "normal",
     };
   }

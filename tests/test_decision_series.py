@@ -7,8 +7,23 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from companion_api.main import app, get_db, require_viewer
-from companion_api.queries import decision_step, query_decision_series, resolve_window
+from companion_api.queries import decision_runtime, decision_step, query_decision_series, resolve_window
 from companion_db.models import EmsDecision
+
+
+def test_runtime_preserves_original_confirmed_zero_and_missing_weather():
+    row = EmsDecision(executed=False, applied=None, modbus_write_count=0, raw_payload_json={
+        "season": "WINTER", "executed": True, "applied": 0, "modbus_write_count": 13,
+        "hold_remaining_s": 273, "expected_surplus_wh": 0, "live_delegated_native": False,
+    })
+    decision = decision_runtime(row)
+    assert decision["executed"] and decision["applied"] == 0
+    assert decision["modbus_write_count"] == 13
+    assert decision["season"] == "WINTER" and decision["hold_remaining_s"] == 273
+    assert decision["expected_surplus_wh"] == 0 and decision["fog_active"] is None
+    assert decision["live_delegated_native"] is False
+    row.raw_payload_json = {}
+    assert decision_runtime(row)["applied"] is None
 
 
 def test_decision_resolution():

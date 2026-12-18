@@ -75,6 +75,7 @@ from .queries import (
     query_coverage_summary,
     query_decisions_and_intervals,
     query_decision_series,
+    decision_runtime,
     query_economics_summary,
     query_native_transitions,
     query_energy_kpi,
@@ -689,9 +690,7 @@ async def decision_detail(
         "safety_max_w": row.safety_max_w,
         "safety_reason": row.safety_reason,
         "reason": row.reason,
-        "executed": False,
-        "applied": None,
-        "modbus_write_count": 0,
+        **decision_runtime(row),
         "aux1": row.aux1,
         "raw_payload": row.raw_payload_json,
     }

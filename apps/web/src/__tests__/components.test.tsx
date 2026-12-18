@@ -141,6 +141,21 @@ describe("formatting preserves null without substituting zero", () => {
 });
 
 describe("EmeraldDecisionCard mode badge", () => {
+  it("distinguishes confirmed zero, full hold and ESP fog from HA weather", () => {
+    const live = { ...SAMPLE_LIVE, decision: { ...SAMPLE_LIVE.decision, strategy: "CHARGE_FIRST",
+      executed: true, applied: 0, season: "WINTER", hold_remaining_s: 125,
+      fog_active: true, fog_source: "LOCAL", expected_surplus_wh: 0,
+      ha_inputs: { weather: { data: { fog: false } } } } };
+    const vm = buildDashboardViewModels(live, [], getChartPalette("emerald", "dark"), "6h");
+    const { container } = render(<MemoryRouter><EmeraldDecisionCard decision={vm.decision}
+      operatingMode="LIVE" runtimeState="LIVE_ACTIVE" /></MemoryRouter>);
+    expect(container).toHaveTextContent("Setpoint confermato");
+    expect(container.querySelector(".em-dec-setpoint-val")).toHaveTextContent("0 W");
+    expect(container).toHaveTextContent("2 min 5 s");
+    expect(container).toHaveTextContent("Protezione nebbia ESP attiva · stazione locale");
+    expect(container).toHaveTextContent("Assente");
+  });
+
   it("does not present an unknown ESP mode as a simulation", () => {
     const vm = buildDashboardViewModels(SAMPLE_LIVE, [], getChartPalette("emerald", "dark"), "6h");
     const { container } = render(

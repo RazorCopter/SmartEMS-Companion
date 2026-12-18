@@ -60,7 +60,7 @@ export function EmeraldDashboardLayout({ vm, chartRange, onChangeChartRange, ems
   const espStatus = espControlStatus(vm.system.components.aux1);
   const auxDetail = espStatus.realControlValue === "N/D" ? undefined : vm.system.components.aux1?.detail;
   const isNativeSelfUse =
-    auxDetail?.operating_mode === "SHADOW" || auxDetail?.live_delegated_native === true;
+    auxDetail?.operating_mode === "LIVE" && auxDetail?.live_delegated_native === true;
 
   let headerStrategyLabel = vm.decision.effectiveStrategyLabel;
   let headerStrategyTone: "ok" | "warn" | "err" | "shadow" | "info" | "violet" | "cyan" | "neutral" = "info";
@@ -74,7 +74,7 @@ export function EmeraldDashboardLayout({ vm, chartRange, onChangeChartRange, ems
     vm.raw.decision?.effective_strategy === "CHARGE_FIRST" ||
     vm.decision.effectiveStrategyLabel === "Charge First"
   ) {
-    if (emsPolicy?.grid_charge === 1) {
+    if (emsPolicy?.grid_charge === 1 && emsPolicy?.surplus_only !== 1) {
       headerStrategyLabel = "Charge First · + Rete";
       headerStrategyTone = "warn";
       headerStrategyTitle = "Ricarica prioritaria batteria con integrazione da rete attiva";
@@ -152,7 +152,8 @@ export function EmeraldDashboardLayout({ vm, chartRange, onChangeChartRange, ems
           gridW={tel?.stale ? null : tel?.grid_w}
           operatingMode={typeof auxDetail?.operating_mode === "string" ? auxDetail.operating_mode : null}
           runtimeState={typeof auxDetail?.runtime_state === "string" ? auxDetail.runtime_state : null}
-          delegatedNative={auxDetail?.live_delegated_native === true}
+          delegatedNative={isNativeSelfUse}
+          cooldownSeconds={typeof auxDetail?.mode_switch_cooldown_remaining_s === "number" ? auxDetail.mode_switch_cooldown_remaining_s : null}
         />
       </section>
 

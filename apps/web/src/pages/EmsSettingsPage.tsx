@@ -191,7 +191,7 @@ const FIELD_LABELS: Record<keyof EmsPolicyForm, string> = {
   soc_target: "SOC Target",
   predictive: "Motore Predittivo & Stagionale",
   auto_season: "Cambio Stagione Automatico",
-  deadline_minute: "Orario Target 100%",
+  deadline_minute: "Orario Target {form.soc_target}%",
   anticipation_min: "Anticipo operativo",
   low_sun_kwh: "Soglia poco sole (Charge First)",
   full_hold_s: "Mantenimento 100% (BMS)",
@@ -441,7 +441,7 @@ export function EmsSettingsPage({ user }: Props) {
     if (isPredictiveLiveMode && typeof liveDecision.strategy === "string") {
       switch (liveDecision.strategy) {
         case "SELF_USE":
-          return manual.live_delegated_native || form.delegate_native_self_use === 1
+          return manual.live_delegated_native === true
             ? "self_use_native"
             : "self_use_ext";
         case "CHARGE_FIRST":
@@ -1112,7 +1112,7 @@ export function EmsSettingsPage({ user }: Props) {
                       <span>Motore Predittivo</span>
                     </h2>
                     <p className="card-sub">
-                      Alterna automaticamente Self-Use e Charge First in base a SOC, meteo HA e previsioni FV
+                      In inverno Charge First fino al pieno confermato, poi Self Use fino alla riserva. In primavera ed estate Target SOC automatico solo con surplus previsto sufficiente.
                     </p>
                   </div>
                   <button
@@ -1143,7 +1143,7 @@ export function EmsSettingsPage({ user }: Props) {
                       <span>Cambio Stagione Automatico</span>
                     </h2>
                     <p className="card-sub">
-                      Passa tra profilo Estate e Inverno ({fmtMmDd(form.winter_start)} → {fmtMmDd(form.winter_end)})
+                      Applica le riserve SOC stagionali. Periodo invernale ({fmtMmDd(form.winter_start)} → {fmtMmDd(form.winter_end)})
                     </p>
                   </div>
                   <button
@@ -1182,13 +1182,13 @@ export function EmsSettingsPage({ user }: Props) {
                   <Sun size={18} style={{ color: "#fbbf24" }} />
                   <div>
                     <strong>Primavera / Estate · Ricarica Modulata</strong>
-                    <small>Modula automaticamente gli ampere per raggiungere il {form.soc_target}% entro l'orario target</small>
+                    <small>Con surplus previsto sufficiente, regola la potenza per arrivare al {form.soc_target}% entro l’orario scelto.</small>
                   </div>
                 </div>
 
                 <div style={{ display: "grid", gap: 14, marginTop: 14 }}>
                   <label className="ems-field-row">
-                    <span>Orario Target 100%</span>
+                    <span>Orario Target {form.soc_target}%</span>
                     <input
                       type="time"
                       className="input-field mono"
@@ -1224,14 +1224,14 @@ export function EmsSettingsPage({ user }: Props) {
                   <Snowflake size={18} style={{ color: "#38bdf8" }} />
                   <div>
                     <strong>Autunno / Inverno · Priorità Charge First</strong>
-                    <small>Porta la batteria al 100% + bilanciamento BMS per evitare sbilanciamenti celle</small>
+                    <small>Accumula fino al {form.soc_target}%. Il conteggio riparte da zero se il SOC scende o la telemetria scade.</small>
                   </div>
                 </div>
 
                 <div style={{ display: "grid", gap: 14, marginTop: 14 }}>
                   <div className="ems-slider-block">
                     <div className="ems-slider-top">
-                      <span>Soglia giornata poco sole (attiva Charge First)</span>
+                      <span>Soglia di bassa produzione giornaliera</span>
                       <strong className="mono">{form.low_sun_kwh} kWh</strong>
                     </div>
                     <input
@@ -1248,7 +1248,7 @@ export function EmsSettingsPage({ user }: Props) {
 
                   <div className="ems-slider-block">
                     <div className="ems-slider-top">
-                      <span>Mantenimento al 100% (bilanciamento BMS)</span>
+                      <span>Tempo consecutivo al {form.soc_target}%</span>
                       <strong className="mono">{Math.max(1, Math.round(form.full_hold_s / 60))} min</strong>
                     </div>
                     <input
@@ -1501,7 +1501,7 @@ export function EmsSettingsPage({ user }: Props) {
                     checked={form.surplus_damping === 1}
                     onChange={(e) => updateField("surplus_damping", e.target.checked ? 1 : 0)}
                   />
-                  <span>Smorzamento oscillazioni Charge First Surplus (surplus_damping)</span>
+                  <span>Compensa le oscillazioni di carica rispettando il limite di surplus</span>
                 </label>
 
                 <div className="ems-slider-row">

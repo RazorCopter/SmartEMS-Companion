@@ -282,6 +282,21 @@ def _telemetry_to_dict(row: TelemetrySample | None, now: datetime) -> dict[str, 
     }
 
 
+def decision_runtime(row: EmsDecision) -> dict[str, Any]:
+    # Older collector versions stored placeholders in the execution columns.
+    raw = row.raw_payload_json or {}
+    return {
+        **{key: raw.get(key) for key in (
+            "season", "predictive_phase", "effective_soc_min", "fog_active", "fog_source",
+            "low_sun_mode", "hold_remaining_s", "expected_surplus_wh", "live_delegated_native",
+            "disposition", "recommended_charge_a",
+        )},
+        "executed": raw.get("executed", row.executed),
+        "applied": raw.get("applied", row.applied),
+        "modbus_write_count": raw.get("modbus_write_count", row.modbus_write_count),
+    }
+
+
 def _decision_to_dict(row: EmsDecision | None) -> dict[str, Any] | None:
     if row is None:
         return None
@@ -315,10 +330,8 @@ def _decision_to_dict(row: EmsDecision | None) -> dict[str, Any] | None:
         "unreachable": row.unreachable,
         "safety_reason": row.safety_reason,
         "reason": row.reason,
-        "executed": False,
-        "applied": None,
+        **decision_runtime(row),
         "aux1": row.aux1,
-        "modbus_write_count": 0,
         "quality": row.quality_json,
         "ha_inputs": row.ha_inputs_json,
     }
@@ -824,16 +837,20 @@ async def get_live_payload(
         (kpi_yesterday.get("valid_seconds") or 0) > 0 and kpi_yesterday.get("pv_kwh") is not None
     )
 
-    is_live_exec = bool(dec_row and getattr(dec_row, "executed", False))
+    runtime = decision_runtime(dec_row) if dec_row else {}
+    mode = sys_status["operating_mode"]
+    aux = sys_status["components"]["aux1"].get("detail") or {}
+    native = mode == "LIVE" and aux.get("live_delegated_native") is True
+    is_live_exec = mode == "LIVE" and not native and runtime.get("executed") is True
     return {
         "generated_at": now.isoformat(),
         "timezone": tz_name,
-        "operating_mode": "LIVE" if is_live_exec else "SHADOW",
+        "operating_mode": mode,
         "banner": {
-            "title": "LIVE – Controllo attivo" if is_live_exec else "LIVE / Self-Use Nativo",
+            "title": "LIVE · Self Use nativo" if native else "LIVE · Controllo attivo" if is_live_exec else mode,
             "subtitle": "Attuazione attiva sull'inverter" if is_live_exec else "Monitoraggio attivo senza scritture dirette",
             "executed": is_live_exec,
-            "modbus_write_count": int(getattr(dec_row, "modbus_write_count", 0) or 0) if dec_row else 0,
+            "modbus_write_count": runtime.get("modbus_write_count"),
         },
         "telemetry": _telemetry_to_dict(tel_row, now),
         "house_meter": {"watts": meter[-1][1], "received_at": meter[-1][0].isoformat()} if meter else None,

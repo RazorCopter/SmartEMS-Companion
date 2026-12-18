@@ -80,6 +80,13 @@ export interface HaInputsSummary {
 }
 
 export interface DecisionViewModel {
+  season?: string | null;
+  fogActive?: boolean | null;
+  fogSource?: string | null;
+  surplusWh?: number | null;
+  holdSeconds?: number | null;
+  appliedW?: number | null;
+  noSurplus?: boolean;
   configuredStrategyLabel: string;
   effectiveStrategyLabel: string;
   simulatedW: number | null;
@@ -390,7 +397,7 @@ export function buildDashboardViewModels(
 
   const energyFlow = buildEnergyFlowModel(
     tel,
-    20,
+    dec?.effective_soc_min ?? 20,
     dec?.safety_min_w,
     dec?.safety_max_w,
     kpi.self_consumption_pct,
@@ -418,6 +425,13 @@ export function buildDashboardViewModels(
     : null;
 
   const decision: DecisionViewModel = {
+    season: dec?.season === "WINTER" ? "Inverno" : dec?.season === "SUMMER" ? "Estate" : null,
+    fogActive: typeof dec?.fog_active === "boolean" && dec?.season !== "UNKNOWN" ? dec.fog_active : null,
+    fogSource: dec?.fog_source,
+    surplusWh: typeof dec?.expected_surplus_wh === "number" ? dec.expected_surplus_wh : null,
+    holdSeconds: typeof dec?.hold_remaining_s === "number" ? dec.hold_remaining_s : null,
+    appliedW: dec?.executed === true && typeof dec?.applied === "number" ? dec.applied : null,
+    noSurplus: dec?.disposition === "NO_PV_SURPLUS",
     configuredStrategyLabel: strategyLabel(dec?.configured_strategy),
     effectiveStrategyLabel: strategyLabel(dec?.strategy),
     simulatedW: dec?.simulated_w ?? null,

@@ -8,6 +8,7 @@ import { EmsCoreBadgeSvg } from "./EmsCoreBadgeSvg";
 
 interface Props {
   decision: DecisionViewModel;
+  cooldownSeconds?: number | null;
   batteryW?: number | null;
   gridW?: number | null;
   operatingMode?: string | null;
@@ -22,7 +23,14 @@ export function EmeraldDecisionCard({
   operatingMode,
   runtimeState,
   delegatedNative,
+  cooldownSeconds,
 }: Props) {
+  const applied = operatingMode === "LIVE" && !delegatedNative && runtimeState === "LIVE_ACTIVE"
+    ? decision.appliedW : null;
+  const source = decision.fogSource === "HA" ? "Home Assistant"
+    : decision.fogSource === "LOCAL_LOW_VISIBILITY" ? "stazione e visibilità ridotta"
+    : decision.fogSource === "LOCAL" ? "stazione locale"
+    : decision.fogSource === "HYSTERESIS" ? "in attesa di schiarita" : null;
   const limitsText =
     decision.safetyMinW != null && decision.safetyMaxW != null
       ? `${Math.round(decision.safetyMinW)} / ${Math.round(decision.safetyMaxW)} W`
@@ -88,22 +96,22 @@ export function EmeraldDecisionCard({
 
         <div className={`em-dec-setpoint-block ${setpointToneClass}`}>
           <div className="em-dec-kicker label-with-tip">
-            Setpoint
+            {applied != null ? "Setpoint confermato" : "Setpoint simulato"}
             <HelpTip
               id="tip-em-sim"
-              title="Setpoint simulato"
+              title={applied != null ? "Comando confermato dall’ESP" : "Setpoint simulato"}
               text="Potenza target finale calcolata dopo deadband (±20 W) e rampa graduale. In LIVE può differire leggermente dal valore confermato dall'ESP."
               align="right"
             />
           </div>
-          <div className="em-dec-setpoint-val mono">{fmtWatts(decision.simulatedW, "W")}</div>
+          <div className="em-dec-setpoint-val mono">{fmtWatts(applied ?? decision.simulatedW ?? null, "W")}</div>
         </div>
       </div>
 
       {/* Explainability summary in plain Italian */}
       {(() => {
         const strat = decision.effectiveStrategyLabel;
-        const seasonTag = ha?.fog ? "Nebbia attiva" : decision.tone === "safety" ? "Limite Safety attivo" : null;
+        const seasonTag = decision.fogActive ? "Protezione nebbia" : decision.tone === "safety" ? "Limite Safety attivo" : null;
         let explain = "";
         if (runtimeState === "LIVE_FAILSAFE_HOLD") {
           explain = "Failsafe temporaneo attivo: attesa telemetria pulita (auto-recovery in 45 s).";
@@ -111,10 +119,14 @@ export function EmeraldDecisionCard({
           explain = "Stato ESP non disponibile. La modalità di controllo non è confermata.";
         } else if (operatingMode === "LIVE" && delegatedNative) {
           explain = `${strat} delegato all'inverter: casa e batteria gestite dal loop interno.`;
+        } else if (decision.holdSeconds != null) {
+          explain = "Verifica carica completa · " + Math.floor(decision.holdSeconds / 60) + " min " + decision.holdSeconds % 60 + " s consecutivi rimanenti";
+        } else if (decision.noSurplus && strat.includes("Charge First")) {
+          explain = "In attesa di surplus FV · Scarica bloccata";
         } else if (strat.includes("Charge First")) {
           explain = `${seasonTag ? `${seasonTag} · ` : ""}Priorità alla ricarica batteria e blocco scarica fino al 100%.`;
         } else if (strat.includes("Target SOC")) {
-          explain = "Ricarica dolce modulata per raggiungere il 100% esattamente entro l'orario target.";
+          explain = "Ricarica modulata in base al tempo residuo e alla potenza disponibile.";
         } else if (operatingMode === "LIVE") {
           explain = `${strat} gestito attivamente dall'ESP32 su Modbus RTU.`;
         } else {
@@ -123,7 +135,15 @@ export function EmeraldDecisionCard({
         return (
           <div className="em-dec-explain">
             <ShieldCheck size={14} style={{ color: "var(--accent-teal)", flexShrink: 0 }} aria-hidden="true" />
-            <span>{explain}</span>
+            <span>{decision.season && <strong>{decision.season} · </strong>}{explain}
+              {decision.fogActive != null && <small style={{ display: "block", marginTop: 4 }}>
+                Protezione nebbia ESP {decision.fogActive ? "attiva" : "inattiva"}
+                {decision.fogActive && source ? " · " + source : ""}
+                {decision.surplusWh != null && " · Surplus previsto entro il target " + (decision.surplusWh / 1000).toLocaleString("it-IT", { maximumFractionDigits: 2 }) + " kWh"}
+              </small>}
+              {operatingMode === "LIVE" && !delegatedNative && cooldownSeconds != null && cooldownSeconds > 0 &&
+                <small> · Attesa cambio modalità {cooldownSeconds} s</small>}
+            </span>
           </div>
         );
       })()}
@@ -191,7 +211,7 @@ export function EmeraldDecisionCard({
                   <span className={`em-dec-ha-ico ${ha.fog ? "em-ha-ico-warn" : "em-ha-ico-sky"}`} aria-hidden="true">
                     <CloudFog size={13} />
                   </span>
-                  <span>Nebbia &amp; Visibilità</span>
+                  <span>Nebbia HA e visibilità</span>
                 </span>
                 <span className="em-dec-ha-val mono" role="cell">
                   {ha.fog ? "Presente" : "Assente"}

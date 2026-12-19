@@ -72,6 +72,14 @@ NOTIFICATION_CATALOG: list[dict[str, Any]] = [
         "default_enabled": False,
         "event_types": ["STRATEGY_CHANGE"],
     },
+    {
+        "key": "daily_digest",
+        "label": "Riepilogo energetico ed economico serale (20:30)",
+        "description": "Invia ogni sera alle 20:30 un riepilogo con produzione FV, autosufficienza, beneficio economico e SOC attuale.",
+        "severity": "info",
+        "default_enabled": True,
+        "event_types": ["DAILY_DIGEST"],
+    },
 ]
 
 DEFAULT_NOTIFICATION_EVENTS: dict[str, bool] = {
@@ -123,6 +131,7 @@ _EVENT_ICONS: dict[str, str] = {
     "HA_OFFLINE": "🏠",
     "HA_ONLINE": "🏡",
     "STRATEGY_CHANGED": "⚡",
+    "DAILY_DIGEST": "📊",
     "TEST_NOTIFICATION": "🛰️",
 }
 

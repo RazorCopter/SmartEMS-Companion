@@ -189,29 +189,35 @@ async def _evening_telegram_digest_loop(app: FastAPI) -> None:
                     last_sent_date = today_str
                     continue
                 runtime = await load_companion_settings(db)
-                t_raw = runtime.get("tariffs") or {}
+                t_raw = runtime.get("energy_tariffs") or runtime.get("tariffs") or {}
                 imp_eur = float(t_raw.get("import_eur_kwh", 0.28))
                 exp_eur = float(t_raw.get("export_eur_kwh", 0.10))
                 econ = await query_economics_summary(
                     db, settings.device_id, settings.companion_timezone, imp_eur, exp_eur
                 )
-                live = await get_live_payload(db, settings.device_id, settings.companion_timezone)
+                live = await get_live_payload(
+                    db,
+                    settings.device_id,
+                    tz_name=settings.companion_timezone,
+                    battery_capacity_wh=settings.battery_capacity_wh,
+                )
                 today = econ["today"]
                 soc = (live.get("telemetry") or {}).get("soc")
                 pv_kwh = today.get("pv_kwh")
                 ss_pct = today.get("self_sufficiency_pct")
                 benefit = today.get("total_benefit_eur")
                 detail = (
-                    f"FV: {pv_kwh:.2f} kWh · Autosufficienza: {ss_pct:.0f}%\n"
+                    f"FV prodotto: {pv_kwh:.2f} kWh · Autosufficienza: {ss_pct:.0f}% · "
                     f"Beneficio oggi: +{benefit:.2f} € · SOC attuale: {soc if soc is not None else 'N/D'}%"
                     if pv_kwh is not None and ss_pct is not None and benefit is not None
-                    else "Riepilogo serale impianto completato."
+                    else f"Riepilogo serale impianto completato · SOC attuale: {soc if soc is not None else 'N/D'}%"
                 )
                 msg = format_telegram_event_message(
                     event_type="DAILY_DIGEST",
                     severity="info",
                     title=f"Riepilogo serale ({now_local.strftime('%d/%m/%Y')})",
                     detail=detail,
+                    tz_name=settings.companion_timezone,
                 )
                 ok, err = await send_telegram_message(notif["bot_token"], notif["chat_id"], msg)
                 if ok:
@@ -221,7 +227,7 @@ async def _evening_telegram_digest_loop(app: FastAPI) -> None:
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            logger.debug("Evening digest loop error: %s", exc)
+            logger.warning("Evening digest loop error: %s", exc, exc_info=True)
 
 
 @asynccontextmanager
@@ -402,7 +408,7 @@ async def get_economics_summary(
 ) -> dict[str, Any]:
     cfg: ApiSettings = request.app.state.settings
     runtime = await load_companion_settings(db)
-    t_raw = runtime.get("tariffs") or {}
+    t_raw = runtime.get("energy_tariffs") or runtime.get("tariffs") or {}
     imp_eur = float(t_raw.get("import_eur_kwh", 0.28))
     exp_eur = float(t_raw.get("export_eur_kwh", 0.10))
     return await query_economics_summary(db, cfg.device_id, cfg.companion_timezone, imp_eur, exp_eur)

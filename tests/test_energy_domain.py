@@ -188,8 +188,10 @@ def test_telegram_notification_helpers():
     assert cfg["enabled"] is True
     assert cfg["events"]["mode_fallback_shadow"] is True
     assert cfg["events"]["strategy_change"] is False
+    assert cfg["events"]["daily_digest"] is True
     assert mask_bot_token(cfg["bot_token"]) == "123456...EFGH"
     assert EVENT_TYPE_TO_NOTIFICATION_KEY["MODE_FALLBACK_SHADOW"] == "mode_fallback_shadow"
+    assert EVENT_TYPE_TO_NOTIFICATION_KEY["DAILY_DIGEST"] == "daily_digest"
 
     msg = format_telegram_event_message(
         event_type="MODE_FALLBACK_SHADOW",
@@ -199,3 +201,13 @@ def test_telegram_notification_helpers():
     )
     assert "MODE_FALLBACK_SHADOW" in msg
     assert "LIVE_TRAINER_MISMATCH_NATIVE_RESTORED" in msg
+
+    digest_msg = format_telegram_event_message(
+        event_type="DAILY_DIGEST",
+        severity="info",
+        title="Riepilogo serale (19/12/2026)",
+        detail="FV prodotto: 4.20 kWh · Autosufficienza: 68% · Beneficio oggi: +1.18 € · SOC attuale: 33%",
+    )
+    assert "DAILY_DIGEST" in digest_msg
+    assert "📊" in digest_msg
+    assert "• FV prodotto: 4.20 kWh" in digest_msg

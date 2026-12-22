@@ -5,6 +5,7 @@ import type { DecisionViewModel } from "../../viewmodels/dashboardViewModel";
 import { HelpTip } from "../HelpTip";
 import { EmeraldStatusPill } from "./EmeraldChrome";
 import { EmsCoreBadgeSvg } from "./EmsCoreBadgeSvg";
+import { CONTROL_LABELS } from "./espModeLabel";
 
 interface Props {
   decision: DecisionViewModel;
@@ -64,15 +65,15 @@ export function EmeraldDecisionCard({
           </div>
         </div>
         {runtimeState === "LIVE_FAILSAFE_HOLD" ? (
-          <EmeraldStatusPill tone="warn" label="Failsafe Hold · Auto-Recovery" />
+          <EmeraldStatusPill tone="warn" label={CONTROL_LABELS.hold} />
         ) : operatingMode === "LIVE" && delegatedNative ? (
-          <EmeraldStatusPill tone="ok" label="LIVE · Self-Use Nativo" />
+          <EmeraldStatusPill tone="ok" label={CONTROL_LABELS.native} />
         ) : operatingMode === "LIVE" ? (
-          <EmeraldStatusPill tone="ok" label="LIVE · Controllo ExtEMS" />
+          <EmeraldStatusPill tone="ok" label={CONTROL_LABELS.active} />
         ) : operatingMode === "SHADOW" ? (
-          <EmeraldStatusPill tone="shadow" label="Simulazione SHADOW" />
+          <EmeraldStatusPill tone="shadow" label={CONTROL_LABELS.simulation} />
         ) : (
-          <EmeraldStatusPill tone="neutral" label="Modalità N/D" />
+          <EmeraldStatusPill tone="neutral" label={CONTROL_LABELS.unknown} />
         )}
       </div>
 
@@ -114,11 +115,11 @@ export function EmeraldDecisionCard({
         const seasonTag = decision.fogActive ? "Protezione nebbia" : decision.tone === "safety" ? "Limite Safety attivo" : null;
         let explain = "";
         if (runtimeState === "LIVE_FAILSAFE_HOLD") {
-          explain = "Failsafe temporaneo attivo: attesa telemetria pulita (auto-recovery in 45 s).";
+          explain = "Controllo sospeso: riprende da solo dopo 45 secondi di dati regolari.";
         } else if (operatingMode !== "LIVE" && operatingMode !== "SHADOW") {
           explain = "Stato ESP non disponibile. La modalità di controllo non è confermata.";
         } else if (operatingMode === "LIVE" && delegatedNative) {
-          explain = `${strat} delegato all'inverter: casa e batteria gestite dal loop interno.`;
+          explain = `${strat}: casa e batteria sono gestite dall'inverter.`;
         } else if (decision.holdSeconds != null) {
           explain = "Verifica carica completa · " + Math.floor(decision.holdSeconds / 60) + " min " + decision.holdSeconds % 60 + " s consecutivi rimanenti";
         } else if (decision.noSurplus && strat.includes("Charge First")) {
@@ -128,9 +129,9 @@ export function EmeraldDecisionCard({
         } else if (strat.includes("Target SOC")) {
           explain = "Ricarica modulata in base al tempo residuo e alla potenza disponibile.";
         } else if (operatingMode === "LIVE") {
-          explain = `${strat} gestito attivamente dall'ESP32 su Modbus RTU.`;
+          explain = `${strat}: l'ESP32 comanda la batteria.`;
         } else {
-          explain = "Modalità simulazione SHADOW: nessuna scrittura attiva verso l'inverter.";
+          explain = "Simulazione: l'ESP32 calcola le decisioni ma non comanda l'inverter.";
         }
         return (
           <div className="em-dec-explain">

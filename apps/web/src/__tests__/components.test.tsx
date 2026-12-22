@@ -163,11 +163,11 @@ describe("EmeraldDecisionCard mode badge", () => {
         <EmeraldDecisionCard decision={vm.decision} />
       </MemoryRouter>
     );
-    expect(container).toHaveTextContent("Modalità N/D");
-    expect(container).not.toHaveTextContent("SHADOW");
+    expect(container).toHaveTextContent("Stato sconosciuto");
+    expect(container).not.toHaveTextContent("Simulazione");
   });
 
-  it("shows LIVE · Self-Use Nativo when operating LIVE with native delegation", () => {
+  it("shows the native delegation when operating LIVE with native delegation", () => {
     const vm = buildDashboardViewModels(SAMPLE_LIVE, [], getChartPalette("emerald", "dark"), "6h");
     render(
       <MemoryRouter>
@@ -179,7 +179,7 @@ describe("EmeraldDecisionCard mode badge", () => {
         />
       </MemoryRouter>
     );
-    expect(screen.getByText(/LIVE · Self-Use Nativo/i)).toBeInTheDocument();
+    expect(screen.getByText("Delegato all'inverter")).toBeInTheDocument();
   });
 });
 
@@ -275,7 +275,7 @@ describe("espControlStatus", () => {
       recorded_at: nowIso,
       detail: { operating_mode: "SHADOW", timestamp: nowIso },
     });
-    expect(shadow.modeLabel).toBe("ESP · SHADOW");
+    expect(shadow.modeLabel).toBe("Simulazione");
     expect(shadow.modeTone).toBe("warn");
     expect(shadow.realControlValue).toBe("Disabilitato");
     expect(shadow.realControlTone).toBe("warn");
@@ -285,7 +285,7 @@ describe("espControlStatus", () => {
       recorded_at: nowIso,
       detail: { operating_mode: "LIVE", live_trainer: true, timestamp: nowIso },
     });
-    expect(live.modeLabel).toBe("ESP · LIVE · Trainer");
+    expect(live.modeLabel).toBe("Controllo attivo");
     expect(live.modeTone).toBe("ok");
     expect(live.realControlValue).toBe("Abilitato");
     expect(live.realControlTone).toBe("ok");
@@ -295,7 +295,7 @@ describe("espControlStatus", () => {
       recorded_at: nowIso,
       detail: { operating_mode: "LIVE", live_delegated_native: true, timestamp: nowIso },
     });
-    expect(nativeSelfUse.modeLabel).toBe("ESP · LIVE · Self-Use nativo");
+    expect(nativeSelfUse.modeLabel).toBe("Delegato all'inverter");
     expect(nativeSelfUse.modeTone).toBe("shadow");
     expect(nativeSelfUse.realControlTone).toBe("shadow");
     expect(nativeSelfUse.pillTone).toBe("shadow");
@@ -309,7 +309,7 @@ describe("espControlStatus", () => {
         timestamp: nowIso,
       },
     });
-    expect(failsafeHold.modeLabel).toBe("ESP · LIVE · Failsafe Hold");
+    expect(failsafeHold.modeLabel).toBe("Sospeso per sicurezza");
     expect(failsafeHold.modeTone).toBe("warn");
     expect(failsafeHold.realControlValue).toBe("Sospeso (Failsafe)");
     expect(failsafeHold.pillTone).toBe("warn");

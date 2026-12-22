@@ -3,6 +3,7 @@ import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { MotionConfig } from "motion/react";
 import { apiFetch, type AuthUser } from "./lib/api";
+import { openLiveSocket } from "./lib/liveSocket";
 import { ThemeProvider } from "./theme/ThemeProvider";
 import { Layout } from "./components/Layout";
 import { LoginScreen } from "./components/LoginScreen";
@@ -136,25 +137,27 @@ export function App() {
   const activeUser: AuthUser | null =
     authQuery.data && authQuery.data.authenticated !== false && authQuery.data.username ? authQuery.data : null;
 
+  const username = activeUser?.username ?? null;
+
   // Live WebSocket stream lives above ThemeProvider so switching themes never closes WS
   useEffect(() => {
-    if (!activeUser) return;
+    if (!username) return;
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const ws = new WebSocket(`${proto}//${window.location.host}/api/v1/ws/live`);
-    ws.onmessage = (evt) => {
-      try {
-        const msg = JSON.parse(evt.data);
-        if (msg.type === "snapshot" || msg.type === "update") {
-          qc.setQueryData(["live"], msg.data);
+    return openLiveSocket(
+      `${proto}//${window.location.host}/api/v1/ws/live`,
+      (data) => {
+        try {
+          const msg = JSON.parse(data);
+          if (msg.type === "snapshot" || msg.type === "update") {
+            qc.setQueryData(["live"], msg.data);
+          }
+        } catch {
+          // ignore keepalive parse issues
         }
-      } catch {
-        // ignore keepalive parse issues
-      }
-    };
-    return () => {
-      ws.close();
-    };
-  }, [activeUser, qc]);
+      },
+      () => void qc.invalidateQueries({ queryKey: ["auth-me"] }),
+    );
+  }, [username, qc]);
 
   async function handleLogout() {
     await apiFetch("/api/v1/auth/logout", { method: "POST" });

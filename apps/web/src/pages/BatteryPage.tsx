@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { EChartsOption } from "echarts";
 import { motion } from "motion/react";
 import { apiFetch } from "../lib/api";
-import { fmtKwh, fmtNum, fmtPct, fmtTime, fmtWatts, type TimeRange } from "../lib/format";
+import { fmtKwh, fmtNum, fmtPct, chartTimeLabel, fmtTime, fmtWatts, type TimeRange } from "../lib/format";
 import { springSnappy } from "../lib/motionPresets";
 import { EChart } from "../components/EChart";
 import { PageHeader } from "../components/shared/PageHeader";
@@ -45,7 +45,7 @@ export function BatteryPage() {
       xAxis: {
         type: "category",
         ...bklitAxisLineClean,
-        data: hist.map((p) => new Date(p.timestamp).toLocaleTimeString("it-IT", { timeZone: "Europe/Rome", hour: "2-digit", minute: "2-digit" })),
+        data: hist.map((p) => chartTimeLabel(p.timestamp, range)),
         axisLabel: { color: chartPalette.axisLabel, fontSize: 10 },
       },
       yAxis: [
@@ -57,7 +57,7 @@ export function BatteryPage() {
         { name: "Potenza (W)", type: "line", yAxisIndex: 1, ...bklitLineEnhancement(chartPalette.grid, 0.3), connectNulls: false, lineStyle: { color: chartPalette.grid, width: 1.8 }, itemStyle: { color: chartPalette.grid }, areaStyle: { color: bklitAreaGradient(chartPalette.grid, 0.12, 0.0) }, data: hist.map((p) => p.battery_w) },
       ],
     };
-  }, [hist, chartPalette]);
+  }, [hist, chartPalette, range]);
 
   if (isLoading || !data) {
     return <div className="card">Caricamento dati batteria...</div>;

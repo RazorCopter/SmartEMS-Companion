@@ -26,9 +26,10 @@ def test_session_signing_and_tamper_rejection():
 
 def test_login_rate_limiter_blocks_excessive_attempts():
     limiter = LoginRateLimiter(max_attempts=3, window_seconds=60)
-    limiter.check("127.0.0.1")
-    limiter.check("127.0.0.1")
-    limiter.check("127.0.0.1")
+    for _ in range(20):  # successful logins never count
+        limiter.check("127.0.0.1")
+    for _ in range(3):
+        limiter.record_failure("127.0.0.1")
     with pytest.raises(HTTPException) as exc:
         limiter.check("127.0.0.1")
     assert exc.value.status_code == 429

@@ -57,7 +57,7 @@ export function SettingsPage({ user }: Props) {
     },
   });
   const [testResult, setTestResult] = useState<string | null>(null);
-  const [auxAutoOffMin, setAuxAutoOffMin] = useState(0);
+  const [auxAutoOffMin, setAuxAutoOffMin] = useState(60);
   const [auxFeedback, setAuxFeedback] = useState<string | null>(null);
 
   const [mqttEnabled, setMqttEnabled] = useState(true);
@@ -349,11 +349,11 @@ export function SettingsPage({ user }: Props) {
                 disabled={!isAdmin || auxMutation.isPending}
                 style={{ maxWidth: 160 }}
               >
-                <option value={0}>Nessun timer (manuale)</option>
                 <option value={15}>15 minuti</option>
                 <option value={30}>30 minuti</option>
                 <option value={60}>60 minuti</option>
                 <option value={120}>120 minuti</option>
+                <option value={0}>Resta acceso (nessuno spegnimento)</option>
               </select>
             </div>
 
@@ -411,7 +411,7 @@ export function SettingsPage({ user }: Props) {
                   Test Database
                 </button>
                 <button type="button" className="btn" onClick={() => runConnectionTest("esp32")}>
-                  Test ESP32 Read-Only
+                  Test ESP32
                 </button>
               </div>
             )}

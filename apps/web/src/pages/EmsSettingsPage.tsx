@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -22,7 +22,9 @@ import { apiFetch, type AuthUser } from "../lib/api";
 import { springSheet, springSnappy } from "../lib/motionPresets";
 import { HoldToConfirmButton } from "../components/emerald/HoldToConfirmButton";
 import { HelpTip } from "../components/HelpTip";
+import { CONTROL_LABELS } from "../components/emerald/espModeLabel";
 import { PageHeader } from "../components/shared/PageHeader";
+import { mergeRemoteForm } from "../lib/mergeForm";
 
 interface Props {
   user: AuthUser;
@@ -79,52 +81,52 @@ const MODE_OPTIONS: Array<{
 }> = [
   {
     id: "self_use_native",
-    label: "Self-Use Nativo",
-    desc: "L'inverter gestisce casa e batteria col proprio loop interno; l'ESP32 protegge il SOC minimo.",
+    label: "Autoconsumo gestito dall'inverter",
+    desc: "L'inverter usa la batteria per la casa da solo. L'ESP32 controlla solo la carica minima. Nome tecnico: Self-Use nativo.",
     strategy: 0,
     delegate: 1,
     accent: "#10b981",
   },
   {
     id: "self_use_ext",
-    label: "Self-Use Esterno (ExtEMS)",
-    desc: "Regolazione attiva continua via ESP32 su Modbus RTU.",
+    label: "Autoconsumo gestito dall'ESP32",
+    desc: "L'ESP32 regola di continuo la batteria per non comprare dalla rete. Nome tecnico: ExtEMS.",
     strategy: 0,
     delegate: 0,
     accent: "#06b6d4",
   },
   {
     id: "charge_first",
-    label: "Charge First",
-    desc: "Priorità massima alla ricarica batteria fino al 100% (con blocco scarica).",
+    label: "Prima la batteria",
+    desc: "Carica fino al 100% prima di tutto. Finché carica, la batteria non alimenta la casa. Nome tecnico: Charge First.",
     strategy: 1,
     accent: "#a855f7",
   },
   {
     id: "target_soc",
-    label: "Target SOC",
-    desc: "Carica modulata per raggiungere il target entro l'orario impostato.",
+    label: "Carica entro un orario",
+    desc: "Carica con calma per arrivare alla percentuale scelta entro la scadenza. Nome tecnico: Target SOC.",
     strategy: 4,
     accent: "#38bdf8",
   },
   {
     id: "maintenance",
-    label: "Maintenance (Bilanciamento)",
-    desc: "Ciclo dedicato di calibrazione e mantenimento celle BMS.",
+    label: "Manutenzione batteria",
+    desc: "Porta la batteria al 100% e la tiene lì per bilanciare le celle.",
     strategy: 5,
     accent: "#f59e0b",
   },
   {
     id: "native",
-    label: "Solo Osservazione (Nativo)",
-    desc: "L'inverter opera autonomamente; l'ESP32 resta in sola lettura.",
+    label: "Solo osservazione",
+    desc: "L'inverter lavora da solo e l'ESP32 legge soltanto.",
     strategy: 2,
     accent: "#94a3b8",
   },
   {
     id: "safe",
-    label: "Safe Mode",
-    desc: "Sospensione prudenziale dei comandi di potenza (0 W).",
+    label: "Batteria ferma",
+    desc: "La batteria non carica e non scarica (0 W). Nome tecnico: Safe Mode.",
     strategy: 3,
     accent: "#ef4444",
   },
@@ -191,7 +193,7 @@ const FIELD_LABELS: Record<keyof EmsPolicyForm, string> = {
   soc_target: "SOC Target",
   predictive: "Motore Predittivo & Stagionale",
   auto_season: "Cambio Stagione Automatico",
-  deadline_minute: "Orario Target {form.soc_target}%",
+  deadline_minute: "Scadenza di carica",
   anticipation_min: "Anticipo operativo",
   low_sun_kwh: "Soglia poco sole (Charge First)",
   full_hold_s: "Mantenimento 100% (BMS)",
@@ -300,6 +302,10 @@ function extractForm(pol: Record<string, any>): EmsPolicyForm {
   };
 }
 
+function controlName(mode: string): string {
+  return mode === "LIVE" ? CONTROL_LABELS.active : CONTROL_LABELS.simulation;
+}
+
 export function EmsSettingsPage({ user }: Props) {
   const qc = useQueryClient();
   const isAdmin = user.role === "admin";
@@ -318,13 +324,27 @@ export function EmsSettingsPage({ user }: Props) {
   const [activeTab, setActiveTab] = useState<"control" | "battery" | "predictive" | "advanced">("control");
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [pendingOperatingMode, setPendingOperatingMode] = useState<"LIVE" | "SHADOW" | null>(null);
+  const [conflicts, setConflicts] = useState<Array<keyof EmsPolicyForm>>([]);
+  const baseRef = useRef<EmsPolicyForm | null>(null);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const formRef = useRef<EmsPolicyForm | null>(null);
+  formRef.current = form;
 
   useEffect(() => {
     if (policyQuery.data?.policy) {
       const next = extractForm(policyQuery.data.policy);
+      const base = baseRef.current;
+      const mine = formRef.current;
+      baseRef.current = next;
       setInitial(next);
-      setForm((prev) => (prev === null ? next : prev));
+      if (!base || !mine) {
+        setForm(next);
+        return;
+      }
+      const merged = mergeRemoteForm(base, mine, next);
+      setForm(merged.form);
+      setConflicts((prev) => [...new Set([...prev, ...merged.conflicts])].filter((k) => merged.form[k] !== next[k]));
     }
   }, [policyQuery.data]);
 
@@ -343,8 +363,10 @@ export function EmsSettingsPage({ user }: Props) {
       }),
     onSuccess: (res) => {
       const synced = extractForm(res.policy);
+      baseRef.current = synced;
       setInitial(synced);
       setForm(synced);
+      setConflicts([]);
       setConfirmOpen(false);
       setFeedback({ ok: true, text: "Impostazioni EMS trasmesse e confermate dall'ESP32." });
       qc.invalidateQueries({ queryKey: ["esp32-ems-policy"] });
@@ -371,8 +393,8 @@ export function EmsSettingsPage({ user }: Props) {
         ok: true,
         text:
           res.mode === "LIVE"
-            ? "Modalità LIVE richiesta all'ESP32 (desired_mode salvato in NVS e preflight avviato)."
-            : "ESP32 riportato in modalità SHADOW (sola lettura / inverter rilasciato).",
+            ? "Controllo attivo richiesto: l'ESP32 esegue le verifiche e poi comincia a comandare l'inverter."
+            : "Simulazione attiva: l'inverter torna a gestirsi da solo.",
       });
       qc.invalidateQueries({ queryKey: ["esp32-ems-policy"] });
       qc.invalidateQueries({ queryKey: ["live"] });
@@ -428,6 +450,16 @@ export function EmsSettingsPage({ user }: Props) {
   const faultCount15m = typeof manual.fault_count_15m === "number" ? manual.fault_count_15m : null;
   const liveLock: string | null = typeof manual.live_lock === "string" && manual.live_lock ? manual.live_lock : null;
 
+  const controlLabel = !policyQuery.data
+    ? CONTROL_LABELS.unknown
+    : isFailsafeHold
+      ? CONTROL_LABELS.hold
+      : currentOperatingMode === "LIVE"
+        ? manual.live_delegated_native
+          ? CONTROL_LABELS.native
+          : CONTROL_LABELS.active
+        : CONTROL_LABELS.simulation;
+
   const isPredictiveLiveMode = Boolean(
     form &&
       initial &&
@@ -473,13 +505,7 @@ export function EmsSettingsPage({ user }: Props) {
             <span className={`chip ${currentOperatingMode === "LIVE" && !isFailsafeHold ? "ok" : "warn"}`}>
               <Cpu size={13} />
               <span>
-                {isFailsafeHold
-                  ? "LIVE · Failsafe Hold"
-                  : currentOperatingMode === "LIVE"
-                    ? manual.live_delegated_native
-                      ? "LIVE · Self-Use Nativo"
-                      : "LIVE · ExtEMS"
-                    : manual.operating_mode || "SHADOW"}
+                {controlLabel}
               </span>
             </span>
             {!isAdmin && <span className="chip">Sola lettura (Viewer)</span>}
@@ -518,6 +544,26 @@ export function EmsSettingsPage({ user }: Props) {
         </div>
       ) : (
         <>
+          {conflicts.length > 0 && (
+            <div className="ems-subpanel" role="alert" style={{ borderColor: "var(--safety-amber)", marginBottom: 12 }}>
+              <div className="ems-subpanel-title" style={{ color: "var(--safety-amber)" }}>
+                <AlertTriangle size={15} />
+                <span>Valori cambiati altrove mentre li stavi modificando</span>
+              </div>
+              <ul className="card-sub" style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+                {conflicts.map((key) => (
+                  <li key={key}>
+                    {FIELD_LABELS[key]}: sull&apos;ESP32 ora è {formatDiffVal(key, initial?.[key] ?? 0)}, tu hai scelto{" "}
+                    {formatDiffVal(key, form[key])}.
+                  </li>
+                ))}
+              </ul>
+              <p className="card-sub" style={{ marginTop: 6 }}>
+                Se invii, vince il tuo valore. Con «Annulla modifiche» tieni quello dell&apos;ESP32.
+              </p>
+            </div>
+          )}
+
           {/* NAVIGAZIONE A TAB EMERALD CONTROL */}
           <nav className="ems-tabs-bar" role="tablist" aria-label="Sezioni Impostazioni EMS">
             {(
@@ -525,7 +571,7 @@ export function EmsSettingsPage({ user }: Props) {
                 {
                   id: "control" as const,
                   label: "Controllo & Strategia",
-                  sub: `${desiredMode} · ${runtimeState}`,
+                  sub: controlLabel,
                   icon: ShieldAlert,
                   keys: ["strategy", "delegate_native_self_use", "surplus_only", "grid_charge"],
                 },
@@ -610,29 +656,13 @@ export function EmsSettingsPage({ user }: Props) {
               <div>
                 <h2 className="card-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
                   <ShieldAlert size={17} />
-                  <span>Controllo ESP32 · Modalità SHADOW / LIVE</span>
+                  <span>Chi comanda l&apos;inverter</span>
                 </h2>
                 <p className="card-sub">
-                  Attiva o disattiva l'attuazione reale sull'inverter (con failsafe automatico e persistenza NVS)
+                  La scelta resta valida anche dopo un riavvio. Se i dati mancano, il controllo si sospende da solo.
                 </p>
               </div>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                <span className="badge measured">Target NVS: {desiredMode}</span>
-                <span className="badge measured">Stato: {runtimeState}</span>
-                {manual.inverter_soc_min_pct != null && (
-                  <span className="badge measured" title="Registro hardware 0x0BBE confermato sull'inverter">
-                    Inverter 0x0BBE: {manual.inverter_soc_min_pct}% ✓
-                  </span>
-                )}
-                {manual.inverter_export_limit_w != null && (
-                  <span className="badge measured" title="Registro hardware 0x07FE confermato sull'inverter">
-                    Export 0x07FE: {manual.inverter_export_limit_w} W ✓
-                  </span>
-                )}
-                {faultCount15m !== null && (
-                  <span className="badge measured">Fault 15m: {faultCount15m}</span>
-                )}
-              </div>
+              <span className="badge measured">{controlLabel}</span>
             </div>
 
             {liveLock &&
@@ -651,12 +681,12 @@ export function EmsSettingsPage({ user }: Props) {
               >
                 <div className="ems-subpanel-title" style={{ color: "#fbbf24" }}>
                   <AlertTriangle size={15} />
-                  <span>Stato / Blocco ESP32: {liveLock}</span>
+                  <span>Il controllo non è attivo</span>
                 </div>
                 <p className="card-sub" style={{ marginTop: 4 }}>
                   {isFailsafeHold
-                    ? "Failsafe temporaneo attivo: l'ESP32 rientrerà automaticamente in LIVE_ACTIVE dopo 45 s di telemetria pulita."
-                    : "Seleziona LIVE qui sotto per sbloccare un eventuale fault latchato e riavviare il controllo reale."}
+                    ? "Sospeso per sicurezza: riprende da solo dopo 45 secondi di dati regolari."
+                    : "Se vuoi riprendere, scegli «Controllo attivo» qui sotto. Il codice del blocco è nei dettagli tecnici."}
                 </p>
               </div>
             )}
@@ -677,13 +707,13 @@ export function EmsSettingsPage({ user }: Props) {
                 }}
               >
                 <strong style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                  <span>SHADOW · Sola lettura / Simulazione</span>
+                  <span>Simulazione (SHADOW)</span>
                   {currentOperatingMode === "SHADOW" && !isFailsafeHold && (
                     <Check size={14} style={{ marginLeft: "auto", color: "#fbbf24" }} />
                   )}
                 </strong>
                 <span>
-                  Nessuna scrittura di potenza verso l'inverter: rilascia il controllo in Self-Use nativo e calcola solo decisioni simulate.
+                  L'ESP32 calcola le decisioni ma non le applica. L'inverter lavora da solo.
                 </span>
               </button>
 
@@ -702,17 +732,39 @@ export function EmsSettingsPage({ user }: Props) {
                 }}
               >
                 <strong style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                  <span>LIVE · Controllo reale attivo</span>
+                  <span>Controllo attivo (LIVE)</span>
                   {currentOperatingMode === "LIVE" && !isFailsafeHold && (
                     <Check size={14} style={{ marginLeft: "auto", color: "#34d399" }} />
                   )}
                 </strong>
                 <span>
-                  Abilita il controllo reale ESP32 sull'inverter (persistito in NVS), sblocca eventuali fault e attiva l'auto-recovery Failsafe.
+                  L'ESP32 comanda davvero la batteria. Azzera anche un eventuale blocco precedente.
                 </span>
               </button>
             </div>
           </section>
+
+          <details className="card">
+            <summary className="card-title">Dettagli tecnici</summary>
+            <div style={{ marginTop: 10 }}>
+              {(
+                [
+                  ["Modalità richiesta (NVS)", desiredMode],
+                  ["Stato di esecuzione", runtimeState],
+                  ["Codice blocco", liveLock ?? "nessuno"],
+                  ["Anomalie negli ultimi 15 min", faultCount15m ?? "N/D"],
+                  ["SOC minimo letto dall'inverter (0x0BBE)", manual.inverter_soc_min_pct != null ? `${manual.inverter_soc_min_pct}%` : "N/D"],
+                  ["Limite immissione letto dall'inverter (0x07FE)", manual.inverter_export_limit_w != null ? `${manual.inverter_export_limit_w} W` : "N/D"],
+                  ["Revisione configurazione (NVS)", policyQuery.data?.policy?.revision ?? "N/D"],
+                ] as Array<[string, string | number]>
+              ).map(([label, value]) => (
+                <div key={label} className="kv-row">
+                  <span className="kv-label">{label}</span>
+                  <span className="kv-val mono">{value}</span>
+                </div>
+              ))}
+            </div>
+          </details>
 
           {/* 1. MODALITÀ & STRATEGIA */}
           <section className="card">
@@ -730,7 +782,6 @@ export function EmsSettingsPage({ user }: Props) {
                     Gestito dal Motore Predittivo
                   </span>
                 )}
-                <span className="badge measured">Revisione NVS #{policyQuery.data?.policy?.revision ?? "-"}</span>
               </div>
             </div>
 
@@ -1000,12 +1051,12 @@ export function EmsSettingsPage({ user }: Props) {
                   <HelpTip
                     id="tip-ems-export-cap"
                     title="Limite Immissione in Rete (export_limit_w)"
-                    text="Tetto massimo di potenza cedibile in rete (default 3300 W = 3,30 kW; 0 W disattiva il limite lato EMS). L'ESP32 sincronizza questo valore in modalità read-before-write anche sul registro hardware dell'inverter (0x07FE, 0–5000 W), garantendo il rispetto del cap sia durante la carica che a batteria piena (SOC 100%)."
+                    text="Tetto massimo di potenza cedibile in rete (default 3300 W = 3,30 kW; 0 W disattiva il limite lato EMS). L'ESP32 imposta lo stesso limite anche nell'inverter, quindi vale anche a batteria piena."
                     align="left"
                   />
                 </h2>
                 <p className="card-sub">
-                  Devia in batteria il surplus FV oltre questa soglia per contenere l'immissione in rete (parametro NVS <code>export_limit_w</code>)
+                  Devia in batteria il surplus FV oltre questa soglia per contenere l'immissione in rete 
                 </p>
               </div>
               <span className="chip mono" style={{ color: form.export_limit_w > 0 ? "#38bdf8" : "var(--text-muted)" }}>
@@ -1548,13 +1599,13 @@ export function EmsSettingsPage({ user }: Props) {
                   {saveMutation.isPending
                     ? "Invio all'ESP32 in corso…"
                     : feedback?.ok && changes.length === 0
-                    ? "Salvato in NVS ✓"
+                    ? "Salvato sull'ESP32 ✓"
                     : changes.length === 0
                     ? "Nessuna modifica in sospeso"
                     : `${changes.length} ${changes.length === 1 ? "parametro modificato" : "parametri modificati"}`}
                 </strong>
                 <p className="card-sub">
-                  Le modifiche vengono applicate immediatamente alla NVS dell'ESP32 solo dopo conferma.
+                  Le modifiche partono solo dopo la tua conferma e valgono subito.
                 </p>
               </div>
               <div style={{ display: "flex", gap: 10 }}>
@@ -1564,6 +1615,7 @@ export function EmsSettingsPage({ user }: Props) {
                   disabled={changes.length === 0 || saveMutation.isPending}
                   onClick={() => {
                     if (initial) setForm(initial);
+                    setConflicts([]);
                     setFeedback(null);
                   }}
                 >
@@ -1711,13 +1763,13 @@ export function EmsSettingsPage({ user }: Props) {
                 <div>
                   <h3 id="ems-mode-confirm-title">
                     {pendingOperatingMode === "LIVE"
-                      ? "Attivare la modalità LIVE sull'ESP32?"
-                      : "Riportare l'ESP32 in modalità SHADOW?"}
+                      ? "Attivare il controllo dell'inverter?"
+                      : "Tornare alla simulazione?"}
                   </h3>
                   <p className="card-sub">
                     {pendingOperatingMode === "LIVE"
-                      ? "L'ESP32 salverà desired_mode=LIVE in NVS, sbloccherà eventuali fault latchati e avvierà il controllo reale con Failsafe automatico."
-                      : "L'ESP32 rilascerà subito l'inverter in Self-Use nativo e salverà desired_mode=SHADOW in NVS."}
+                      ? "L'ESP32 comanderà davvero la batteria, anche dopo un riavvio. Se i dati mancano, si sospende da solo."
+                      : "L'ESP32 lascia subito il controllo. L'inverter torna in autoconsumo da solo."}
                   </p>
                 </div>
               </div>
@@ -1726,9 +1778,9 @@ export function EmsSettingsPage({ user }: Props) {
                 <div className="ems-diff-row">
                   <span className="ems-diff-label">Modalità operativa</span>
                   <span className="ems-diff-vals mono">
-                    <span className="ems-diff-old">{currentOperatingMode}</span>
+                    <span className="ems-diff-old">{controlName(currentOperatingMode)}</span>
                     <span>→</span>
-                    <strong className="ems-diff-new">{pendingOperatingMode}</strong>
+                    <strong className="ems-diff-new">{controlName(pendingOperatingMode)}</strong>
                   </span>
                 </div>
               </div>
@@ -1747,9 +1799,9 @@ export function EmsSettingsPage({ user }: Props) {
                     className="btn primary"
                     disabled={modeMutation.isPending}
                     onConfirm={() => modeMutation.mutate("LIVE")}
-                    holdLabel="Attivazione LIVE…"
+                    holdLabel="Attivazione…"
                   >
-                    {modeMutation.isPending ? "Invio comando..." : "Tieni premuto: Attiva LIVE"}
+                    {modeMutation.isPending ? "Invio comando..." : "Tieni premuto: attiva il controllo"}
                   </HoldToConfirmButton>
                 ) : (
                   <button
@@ -1758,7 +1810,7 @@ export function EmsSettingsPage({ user }: Props) {
                     disabled={modeMutation.isPending}
                     onClick={() => modeMutation.mutate(pendingOperatingMode)}
                   >
-                    {modeMutation.isPending ? "Invio comando..." : "SÌ, Passa a SHADOW"}
+                    {modeMutation.isPending ? "Invio comando..." : "Passa a simulazione"}
                   </button>
                 )}
               </div>

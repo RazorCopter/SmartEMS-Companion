@@ -31,7 +31,7 @@ class SessionInfo:
 
 
 class LoginRateLimiter:
-    """Sliding-window per-IP rate limiter for /api/v1/auth/login."""
+    """Sliding-window per-IP limiter for /api/v1/auth/login: only failed attempts count."""
 
     def __init__(self, max_attempts: int = 10, window_seconds: int = 60, max_keys: int = 1024) -> None:
         self.max_attempts = max_attempts
@@ -49,9 +49,9 @@ class LoginRateLimiter:
 
     def check(self, key: str) -> None:
         now = time.monotonic()
-        if key not in self._hits and len(self._hits) >= self.max_keys:
-            self._prune_stale_keys(now)
-        bucket = self._hits[key]
+        bucket = self._hits.get(key)
+        if bucket is None:
+            return
         while bucket and now - bucket[0] > self.window_seconds:
             bucket.popleft()
         if len(bucket) >= self.max_attempts:
@@ -59,7 +59,15 @@ class LoginRateLimiter:
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                 detail="Troppi tentativi di accesso. Riprova tra un minuto.",
             )
-        bucket.append(now)
+
+    def record_failure(self, key: str) -> None:
+        now = time.monotonic()
+        if key not in self._hits and len(self._hits) >= self.max_keys:
+            self._prune_stale_keys(now)
+        self._hits[key].append(now)
+
+    def reset(self, key: str) -> None:
+        self._hits.pop(key, None)
 
 
 login_rate_limiter = LoginRateLimiter()

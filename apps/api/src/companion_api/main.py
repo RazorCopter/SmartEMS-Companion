@@ -8,6 +8,7 @@ import io
 import json
 import logging
 from typing import Any, Literal
+from zoneinfo import ZoneInfo
 
 import asyncpg
 from fastapi import (
@@ -22,6 +23,7 @@ from fastapi import (
     WebSocketDisconnect,
     status,
 )
+from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse, StreamingResponse
 import httpx
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
@@ -41,7 +43,7 @@ from energy_domain.notifications import (
     send_telegram_message,
 )
 
-from companion_db.models import CompanionSetting, EmsDecision, EmsEvent, SystemHealth
+from companion_db.models import CompanionSetting, Device, EmsDecision, EmsEvent, SystemHealth
 from energy_domain import SecretRedactingFilter
 
 from .auth import (
@@ -78,6 +80,7 @@ from .queries import (
     decision_runtime,
     query_economics_summary,
     query_native_transitions,
+    query_operating_mode,
     query_energy_kpi,
     query_history,
     resolve_window,
@@ -155,7 +158,8 @@ class SettingsPatchRequest(BaseModel):
     sem_concordance_watt_threshold: float | None = Field(default=None, ge=10.0, le=2000.0)
     mppt_pv_correction_pct: float | None = Field(default=None, ge=-30.0, le=15.0)
     retention_raw_mqtt_days: int | None = Field(default=None, ge=1, le=3650)
-    retention_telemetry_days: int | None = Field(default=None, ge=1, le=3650)
+    # The hourly rollup re-reads the last 7 days: shorter raw retention would erase it.
+    retention_telemetry_days: int | None = Field(default=None, ge=8, le=3650)
     retention_agg_1m_days: int | None = Field(default=None, ge=7, le=3650)
 
 
@@ -274,7 +278,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="Afore EMS Companion API",
     version=__version__,
-    description="Read-only telemetry, history, decision audit, and SHADOW comparison API.",
+    description="Telemetry, history and decision audit API. EMS commands go through the ESP32, never to Modbus.",
     lifespan=lifespan,
 )
 
@@ -287,16 +291,17 @@ async def get_db(request: Request) -> AsyncSession:
 @app.get("/api/v1/health")
 async def health(db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
     db_ok = False
+    operating_mode: str | None = None
     try:
-        await db.execute(text("SELECT 1"))
+        operating_mode = (await db.execute(select(Device.operating_mode).limit(1))).scalar_one_or_none()
         db_ok = True
     except Exception:
         db_ok = False
     return {
         "status": "ok" if db_ok else "degraded",
         "database": "online" if db_ok else "offline",
-        "operating_mode": "SHADOW",
-        "read_only": True,
+        "operating_mode": operating_mode,
+        "read_only": False,
         "modbus_write_capable": False,
         "version": __version__,
         "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -320,7 +325,9 @@ async def login(
 
     user = await authenticate_user(db, body.username, body.password)
     if user is None:
+        login_rate_limiter.record_failure(client_ip)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Credenziali non valide")
+    login_rate_limiter.reset(client_ip)
 
     cfg: ApiSettings = request.app.state.settings
     token, csrf = sign_session(user.username, user.role, cfg.companion_secret_key, cfg.companion_session_ttl_hours)
@@ -515,6 +522,8 @@ async def ws_live(websocket: WebSocket) -> None:
     cfg: ApiSettings = websocket.app.state.settings
     cookie = websocket.cookies.get(SESSION_COOKIE_NAME)
     if verify_session(cookie, cfg.companion_secret_key) is None:
+        # Refusing the handshake would reach the browser as a generic 1006: accept, then say why.
+        await websocket.accept()
         await websocket.close(code=4401)
         return
 
@@ -819,6 +828,16 @@ async def reports(
     return report
 
 
+def _mode_description(mode: str | None, live_pct: float | None) -> str:
+    if mode == "LIVE":
+        return "LIVE (controllo attivo sull'inverter)"
+    if mode == "SHADOW":
+        return "SHADOW (decisioni simulate, nessun comando applicato)"
+    if mode == "MISTA":
+        return f"MISTA (LIVE per il {live_pct}% dei campioni)"
+    return "non disponibile (nessun campione nel periodo)"
+
+
 @app.get("/api/v1/export")
 async def export_data(
     request: Request,
@@ -834,7 +853,7 @@ async def export_data(
     s, e, bucket = resolve_window(range, tz_name=cfg.companion_timezone, start_iso=start, end_iso=end)
 
     if scope == "history":
-        data = await query_history(db, cfg.device_id, s, e, bucket)
+        data = await query_history(db, cfg.device_id, s, e, bucket, tz_name=cfg.companion_timezone)
         rows = data["series"]
     elif scope == "decisions":
         data = await query_decisions_and_intervals(db, cfg.device_id, s, e, limit=1000)
@@ -846,10 +865,18 @@ async def export_data(
         data = await query_analytics_report(db, cfg.device_id, s, e, tz_name=cfg.companion_timezone, battery_capacity_wh=cfg.battery_capacity_wh)
         rows = [data]
 
+    period_mode = await query_operating_mode(db, cfg.device_id, s, e)
     filename = f"afore-companion-{scope}-{range}.{format}"
     if format == "json":
         return JSONResponse(
-            content={"operating_mode": "SHADOW", "executed": False, "scope": scope, "data": data},
+            content=jsonable_encoder(
+                {
+                    "operating_mode": period_mode["mode"],
+                    "live_pct": period_mode["live_pct"],
+                    "scope": scope,
+                    "data": data,
+                }
+            ),
             headers={"Content-Disposition": f'attachment; filename="{filename}"'},
         )
 
@@ -862,7 +889,8 @@ async def export_data(
                     {
                         "start": data["period"]["start"],
                         "end": data["period"]["end"],
-                        "operating_mode": "SHADOW",
+                        "operating_mode": data["operating_mode"],
+                        "live_pct": data["live_pct"],
                         **{k: v for k, v in data["energy"].items() if not isinstance(v, dict)},
                         "concordance_pct": data["comparison"]["concordance_pct"],
                         "availability_pct": data["data_quality"]["availability_pct"],
@@ -886,7 +914,7 @@ async def export_data(
     dq = rep["data_quality"]
     pdf_lines = [
         f"Periodo: {rep['period']['start']} -> {rep['period']['end']}",
-        "Modalita: SHADOW (Decisioni simulate - Nessun comando applicato)",
+        f"Modalita: {_mode_description(rep['operating_mode'], rep['live_pct'])}",
         "",
         "--- RIEPILOGO ENERGETICO ---",
         f"Produzione FV: {en.get('pv_kwh')} kWh (misurato)",
@@ -895,7 +923,7 @@ async def export_data(
         f"Batteria carica / scarica: {en.get('battery_charge_kwh')} / {en.get('battery_discharge_kwh')} kWh",
         f"Autoconsumo: {en.get('self_consumption_pct')}% | Autosufficienza: {en.get('self_sufficiency_pct')}%",
         "",
-        "--- CONFRONTO SEM (REALE) / ESP (SIMULATO) ---",
+        "--- CONFRONTO SEM / ESP ---",
         f"Concordanza: {cmp_kpi.get('concordance_pct')}% ({cmp_kpi.get('concordant_points')}/{cmp_kpi.get('comparable_points')})",
         f"Differenza media: {cmp_kpi.get('mean_watt_diff')} W | P95: {cmp_kpi.get('p95_watt_diff')} W",
         f"Interventi Safety: {cmp_kpi.get('safety_interventions')}",
@@ -904,7 +932,7 @@ async def export_data(
         f"Campioni telemetria: {dq.get('telemetry_samples')} | Disponibilita: {dq.get('availability_pct')}%",
         f"Gap secondi: {dq.get('gap_seconds')} s | Riavvii ESP: {dq.get('esp_reboots')}",
     ]
-    pdf_bytes = build_simple_pdf("Afore EMS Companion - Report Energetico SHADOW", pdf_lines)
+    pdf_bytes = build_simple_pdf("Afore EMS Companion - Report Energetico", pdf_lines)
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
@@ -923,6 +951,7 @@ async def get_settings(
     sys_status = await get_system_status(db, cfg.device_id)
     comps = sys_status["components"]
     resources = await get_system_resources(db, sys_status)
+    retention = await read_retention_days(db)
 
     return {
         "operating_mode": sys_status["operating_mode"],
@@ -940,9 +969,9 @@ async def get_settings(
             ),
         },
         "retention": {
-            "raw_mqtt_days": runtime.get("retention_raw_mqtt_days", {}).get("value", cfg.retention_raw_mqtt_days),
-            "telemetry_days": runtime.get("retention_telemetry_days", {}).get("value", cfg.retention_telemetry_days),
-            "agg_1m_days": runtime.get("retention_agg_1m_days", {}).get("value", cfg.retention_agg_1m_days),
+            "raw_mqtt_days": retention.get("retention_raw_mqtt_days", cfg.retention_raw_mqtt_days),
+            "telemetry_days": retention.get("retention_telemetry_days", cfg.retention_telemetry_days),
+            "agg_1m_days": retention.get("retention_agg_1m_days", cfg.retention_agg_1m_days),
             "decisions_days": cfg.retention_decisions_days,
             "backup_retention_days": cfg.backup_retention_days,
         },
@@ -981,6 +1010,42 @@ async def get_settings(
     }
 
 
+RETENTION_TABLES = {
+    "retention_raw_mqtt_days": "mqtt_messages",
+    "retention_telemetry_days": "telemetry_samples",
+    "retention_agg_1m_days": "telemetry_1m",
+}
+
+
+async def read_retention_days(db: AsyncSession) -> dict[str, int]:
+    """Retention actually enforced by TimescaleDB, keyed like RETENTION_TABLES."""
+    rows = (
+        await db.execute(
+            text(
+                """
+                SELECT COALESCE(ca.view_name, j.hypertable_name) AS name,
+                       EXTRACT(EPOCH FROM (j.config->>'drop_after')::interval) / 86400 AS days
+                FROM timescaledb_information.jobs j
+                LEFT JOIN timescaledb_information.continuous_aggregates ca
+                       ON ca.materialization_hypertable_name = j.hypertable_name
+                WHERE j.proc_name = 'policy_retention'
+                """
+            )
+        )
+    ).all()
+    by_table = {r.name: int(r.days) for r in rows if r.days is not None}
+    return {key: by_table[table] for key, table in RETENTION_TABLES.items() if table in by_table}
+
+
+async def apply_retention_days(db: AsyncSession, updates: dict[str, Any]) -> None:
+    for key, table in RETENTION_TABLES.items():
+        if key in updates:
+            await db.execute(text(f"SELECT remove_retention_policy('{table}', if_exists => TRUE)"))
+            await db.execute(
+                text(f"SELECT add_retention_policy('{table}', make_interval(days => :days))"), {"days": int(updates[key])}
+            )
+
+
 @app.patch("/api/v1/settings")
 async def patch_settings(
     body: SettingsPatchRequest,
@@ -998,6 +1063,8 @@ async def patch_settings(
             )
         )
         await db.execute(stmt)
+    current = await read_retention_days(db) if RETENTION_TABLES.keys() & updates.keys() else {}
+    await apply_retention_days(db, {k: v for k, v in updates.items() if k in RETENTION_TABLES and current.get(k) != v})
     await db.commit()
     if "mppt_pv_correction_pct" in updates:
         set_mppt_pv_correction_pct(float(updates["mppt_pv_correction_pct"]))
@@ -1034,6 +1101,24 @@ async def test_connection(
         }
     except Exception as exc:
         return {"target": "esp32", "ok": False, "detail": str(exc)[:160]}
+
+
+def _esp_client(cfg: ApiSettings, timeout: float) -> httpx.AsyncClient:
+    auth = httpx.BasicAuth(cfg.esp32_username, cfg.esp32_password) if cfg.esp32_password else None
+    return httpx.AsyncClient(
+        base_url=cfg.esp32_url, auth=auth, timeout=timeout, headers={"X-Requested-With": "AforeEMS"}
+    )
+
+
+def _esp_rejection(cfg: ApiSettings, response: httpx.Response, action: str) -> HTTPException:
+    if response.status_code == 401:
+        hint = (
+            "la password ESP32_PASSWORD del Companion non corrisponde a quella dell'ESP32"
+            if cfg.esp32_password
+            else "imposta ESP32_PASSWORD nel file .env del Companion"
+        )
+        return HTTPException(status_code=502, detail=f"{action}: l'ESP32 richiede la password admin ({hint}).")
+    return HTTPException(status_code=400, detail=f"{action}: {response.text[:160]}")
 
 
 class EmsPolicyUpdateRequest(BaseModel):
@@ -1079,9 +1164,8 @@ async def get_esp32_ems_policy(
     _user: SessionInfo = Depends(require_viewer),
 ) -> dict[str, Any]:
     cfg: ApiSettings = request.app.state.settings
-    auth = httpx.BasicAuth(cfg.esp32_username, cfg.esp32_password) if cfg.esp32_password else None
     try:
-        async with httpx.AsyncClient(base_url=cfg.esp32_url, auth=auth, timeout=5.0) as client:
+        async with _esp_client(cfg, 5.0) as client:
             r_pol = await client.get("/api/v1/ems/policy")
             r_pol.raise_for_status()
             policy = r_pol.json()
@@ -1126,20 +1210,16 @@ async def update_esp32_ems_policy(
     ):
         raise HTTPException(status_code=400, detail="fog_off_spread_x10 deve essere >= fog_on_spread_x10")
     cfg: ApiSettings = request.app.state.settings
-    auth = httpx.BasicAuth(cfg.esp32_username, cfg.esp32_password) if cfg.esp32_password else None
     form_body = "&".join(f"{k}={int(v)}" for k, v in updates.items())
     try:
-        async with httpx.AsyncClient(base_url=cfg.esp32_url, auth=auth, timeout=6.0) as client:
+        async with _esp_client(cfg, 6.0) as client:
             r = await client.post(
                 "/api/v1/ems/policy",
                 content=form_body,
-                headers={
-                    "Content-Type": "application/x-www-form-urlencoded",
-                    "X-Requested-With": "AforeEMS",
-                },
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
             )
             if not r.is_success:
-                raise HTTPException(status_code=400, detail=f"ESP32 ha rifiutato i parametri: {r.text[:160]}")
+                raise _esp_rejection(cfg, r, "Parametri rifiutati")
             return {"ok": True, "updated": list(updates.keys()), "policy": r.json()}
     except HTTPException:
         raise
@@ -1374,19 +1454,14 @@ async def update_esp32_operating_mode(
     _admin: SessionInfo = Depends(require_admin_csrf),
 ) -> dict[str, Any]:
     cfg: ApiSettings = request.app.state.settings
-    auth = httpx.BasicAuth(cfg.esp32_username, cfg.esp32_password) if cfg.esp32_password else None
     try:
-        async with httpx.AsyncClient(base_url=cfg.esp32_url, auth=auth, timeout=6.0) as client:
+        async with _esp_client(cfg, 6.0) as client:
             r = await client.post(
                 "/api/v1/manual",
                 json={"action": "mode", "payload": {"mode": body.mode}},
-                headers={"X-Requested-With": "AforeEMS"},
             )
             if not r.is_success:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"ESP32 ha rifiutato il cambio modalità ({body.mode}): {r.text[:160]}",
-                )
+                raise _esp_rejection(cfg, r, f"Passaggio a {body.mode} rifiutato")
             data = r.json()
             manual: dict[str, Any] = data if isinstance(data, dict) else {}
             try:
@@ -1414,19 +1489,17 @@ async def control_esp32_aux1(
     _admin: SessionInfo = Depends(require_admin_csrf),
 ) -> dict[str, Any]:
     cfg: ApiSettings = request.app.state.settings
-    auth = httpx.BasicAuth(cfg.esp32_username, cfg.esp32_password) if cfg.esp32_password else None
     payload: dict[str, Any] = {"on": body.on}
     if body.on and body.auto_off_s > 0:
         payload["auto_off_s"] = body.auto_off_s
     try:
-        async with httpx.AsyncClient(base_url=cfg.esp32_url, auth=auth, timeout=6.0) as client:
+        async with _esp_client(cfg, 6.0) as client:
             r = await client.post(
                 "/api/v1/manual",
                 json={"action": "aux", "payload": payload},
-                headers={"X-Requested-With": "AforeEMS"},
             )
             if not r.is_success:
-                raise HTTPException(status_code=400, detail=f"ESP32 ha rifiutato il comando AUX1: {r.text[:160]}")
+                raise _esp_rejection(cfg, r, "Comando AUX1 rifiutato")
             data = r.json()
             if not isinstance(data, dict):
                 raise HTTPException(status_code=502, detail="Risposta AUX1 non valida dall'ESP32")

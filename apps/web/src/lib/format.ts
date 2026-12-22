@@ -170,7 +170,7 @@ export function humanDecisionDetail(
   if (primaryCode === "NATIVE_OBSERVATION") {
     return {
       title,
-      subtitle: "Inverter osservato in gestione nativa; simulazione SHADOW attiva senza interventi",
+      subtitle: "Inverter osservato in gestione nativa; simulazione attiva senza interventi",
       tone: "normal",
     };
   }
@@ -203,4 +203,13 @@ export function fmtDurationCompact(seconds: number | null | undefined): string {
   const hrs = Math.floor(mins / 60);
   const rem = mins % 60;
   return rem > 0 ? `${hrs} h ${rem} min` : `${hrs} h`;
+}
+
+/** Axis label for long and short periods: past one day the hour alone is ambiguous. */
+export function chartTimeLabel(iso: string, range: TimeRange, tz = "Europe/Rome"): string {
+  const date = new Date(iso);
+  const day = date.toLocaleDateString("it-IT", { timeZone: tz, day: "2-digit", month: "2-digit", ...(range === "12m" ? { year: "2-digit" } : {}) });
+  if (range === "12m") return day;
+  const time = date.toLocaleTimeString("it-IT", { timeZone: tz, hour: "2-digit", minute: "2-digit" });
+  return range === "3d" || range === "7d" || range === "30d" || range === "custom" ? `${day} ${time}` : time;
 }

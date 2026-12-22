@@ -5,7 +5,7 @@ import type * as echarts from "echarts";
 import { Download, ImageDown } from "lucide-react";
 import { motion } from "motion/react";
 import { apiFetch, rangeQuery } from "../lib/api";
-import { fmtNum, fmtWatts, strategyLabel, type TimeRange } from "../lib/format";
+import { chartTimeLabel, fmtNum, fmtWatts, strategyLabel, type TimeRange } from "../lib/format";
 import { springSnappy } from "../lib/motionPresets";
 import { EChart } from "../components/EChart";
 import { PageHeader } from "../components/shared/PageHeader";
@@ -72,7 +72,7 @@ export function HistoryPage() {
             `Strategia: <b>${strategyLabel(pt.strategy)}</b>`,
             `Setpoint ESP: <b>${fmtWatts(pt.simulated_w)}</b>`,
             `Safety: <b>${pt.safety_reason && pt.safety_reason !== "NONE" ? pt.safety_reason : "Nessuna limitazione"}</b>`,
-            `Modalità: <b>${pt.executed ? "LIVE" : "SHADOW"}</b> · Qualità: <b>${pt.quality === "valid" ? "valida" : "dato mancante"}</b>`,
+            `Controllo: <b>${pt.operating_mode === "LIVE" ? "attivo" : pt.operating_mode === "SHADOW" ? "simulazione" : "N/D"}</b> · Qualità: <b>${pt.quality === "valid" ? "valida" : "dato mancante"}</b>`,
           ].join("<br/>");
         },
       },
@@ -88,14 +88,7 @@ export function HistoryPage() {
       xAxis: {
         type: "category",
         ...bklitAxisLineClean,
-        data: times.map((t) =>
-          new Date(t).toLocaleTimeString("it-IT", {
-            timeZone: "Europe/Rome",
-            hour: "2-digit",
-            minute: "2-digit",
-            ...(range === "7d" || range === "30d" || range === "12m" ? { day: "2-digit", month: "2-digit" } : {}),
-          })
-        ),
+        data: times.map((t) => chartTimeLabel(t, range)),
         axisLabel: { color: chartPalette.axisLabel, fontSize: 11 },
       },
       yAxis: [
@@ -123,7 +116,7 @@ export function HistoryPage() {
         { name: "Consumo", type: "line", ...bklitLineEnhancement(chartPalette.home, 0.34), connectNulls: false, lineStyle: { color: chartPalette.home, width: 2 }, itemStyle: { color: chartPalette.home }, areaStyle: { color: bklitAreaGradient(chartPalette.home, 0.12, 0.0) }, data: series.map((p) => p.load_w) },
         { name: "Batteria", type: "line", ...bklitLineEnhancement(chartPalette.battery, 0.34), connectNulls: false, lineStyle: { color: chartPalette.battery, width: 2 }, itemStyle: { color: chartPalette.battery }, areaStyle: { color: bklitAreaGradient(chartPalette.battery, 0.14, 0.0) }, data: series.map((p) => p.battery_w) },
         { name: "Rete", type: "line", ...bklitLineEnhancement(chartPalette.grid, 0.3), connectNulls: false, lineStyle: { color: chartPalette.grid, width: 1.8 }, itemStyle: { color: chartPalette.grid }, data: series.map((p) => p.grid_w) },
-        { name: "Setpoint ESP (sim.)", type: "line", ...bklitLineEnhancement(chartPalette.shadow, 0.3), connectNulls: false, lineStyle: { color: chartPalette.shadow, width: 1.6, type: "dashed" }, itemStyle: { color: chartPalette.shadow }, data: series.map((p) => p.simulated_w) },
+        { name: "Setpoint ESP", type: "line", ...bklitLineEnhancement(chartPalette.shadow, 0.3), connectNulls: false, lineStyle: { color: chartPalette.shadow, width: 1.6, type: "dashed" }, itemStyle: { color: chartPalette.shadow }, data: series.map((p) => p.simulated_w) },
         { name: "Limite Safety Max", type: "line", showSymbol: false, connectNulls: false, lineStyle: { color: chartPalette.safety, width: 1, type: "dotted" }, itemStyle: { color: chartPalette.safety }, data: series.map((p) => p.safety_max_w) },
         { name: "Limite Safety Min", type: "line", showSymbol: false, connectNulls: false, lineStyle: { color: chartPalette.safety, width: 1, type: "dotted" }, itemStyle: { color: chartPalette.safety }, data: series.map((p) => p.safety_min_w) },
         { name: "SOC", type: "line", yAxisIndex: 1, ...bklitLineEnhancement(chartPalette.soc, 0.3), connectNulls: false, lineStyle: { color: chartPalette.soc, width: 2, type: "dashed" }, itemStyle: { color: chartPalette.soc }, data: series.map((p) => p.soc) },
@@ -189,8 +182,11 @@ export function HistoryPage() {
       <section className="card">
         <div className="card-header">
           <div>
-            <h2 className="card-title">Potenza, SOC &amp; Setpoint Simulato</h2>
+            <h2 className="card-title">Potenza, SOC &amp; setpoint dell&apos;ESP32</h2>
             <p className="card-sub">Zoom con rotellina o slider · Click legenda per filtrare le serie</p>
+            {data?.source === "telemetry_1h" && (
+              <p className="card-sub">Periodo lungo: medie orarie. Oltre i 62 giorni il setpoint dell&apos;ESP32 non viene mostrato.</p>
+            )}
           </div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <a className="btn" href={`/api/v1/export?format=csv&scope=history&${qs}`}>
@@ -215,7 +211,7 @@ export function HistoryPage() {
           <EChart
             option={option}
             height={380}
-            ariaLabel="Grafico storico produzione, consumo, batteria, rete, setpoint simulato e SOC"
+            ariaLabel="Grafico storico produzione, consumo, batteria, rete, setpoint e SOC"
             onChartReady={(inst) => {
               chartInstanceRef.current = inst;
             }}

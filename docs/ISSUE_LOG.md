@@ -10,6 +10,23 @@
 | CMP-06 | Local prototype runs over plain HTTP inside LAN (`COMPANION_COOKIE_SECURE=false` in `.env.example`). | Medium | Session cookies travel over HTTP if not fronted by a TLS reverse proxy. | Enable TLS termination at reverse proxy and set `COMPANION_COOKIE_SECURE=true` + Entra ID / OIDC before exposing outside trusted LAN. | Hardening / Prod |
 | CMP-07 | Multi-theme fonts rely on system sans fallbacks (`Inter`, `IBM Plex Sans`, `Segoe UI`) rather than self-hosted WOFF2 files. | Low | Rendering keeps zero external CDN calls and fast LAN load (< 2s), with minor glyph metric variance across OS platforms. | Keep fast system/local font stack by default; optionally bundle self-hosted `Inter`/`IBM Plex Sans` WOFF2 subsets later. | M8.2 Polish |
 
+## Fixed in 2.2.0
+
+- Evening Telegram digest: missing `ZoneInfo` import, so it was never sent.
+- Backup: a failed `pg_dump` was recorded as a success.
+- Self-consumption: the PV correction was also applied to the exported energy.
+- History: long periods read `telemetry_1h`, because raw samples expire after 90 days.
+- Reports: setpoint churn and SEM comparison are computed in SQL.
+- Strategy intervals: REST backfill no longer reopens strategies that had ended.
+- Operating mode: recorded with each telemetry sample and shown in history, reports and exports. Samples stored before 2.2.0 always say SHADOW.
+- Login limiter counts failures only, per real client address.
+- EMS settings follow changes made elsewhere and report conflicts.
+- `TARGET_UNREACHABLE` is one event at the start and one at the end (`TARGET_UNREACHABLE_END`), after a stable minute.
+- SHADOW requested by the user is `MODE_SHADOW_REQUESTED`, not an unexpected fallback.
+- Daily kWh of home loads survive a restart.
+- Retention settings change the real TimescaleDB policies. Telemetry retention cannot go below 8 days.
+- The live WebSocket reconnects by itself.
+
 ## Current verification and closure criteria
 
 | ID | Current status and evidence | Remaining work and acceptance criteria |

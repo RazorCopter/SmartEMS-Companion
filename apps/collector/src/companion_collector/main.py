@@ -17,6 +17,7 @@ from energy_domain import SecretRedactingFilter, SemComparisonThresholds
 from .config import CollectorSettings
 from .ingestor import IngestionEngine
 from .esp_logs import esp_log_loop
+from .home_loads import HomeLoadsEnergy
 from .mqtt_publisher import companion_mqtt_publish_loop, load_effective_mqtt_config
 from .rest_client import Esp32ReadOnlyClient
 
@@ -35,7 +36,7 @@ async def run_health_server(settings: CollectorSettings, engine: IngestionEngine
         return web.json_response(
             {
                 "status": "ok",
-                "mode": "SHADOW",
+                "mode": engine.state.last_operating_mode,
                 "device_id": settings.device_id,
                 "last_seq": engine.state.last_seq,
                 "boot_id": engine.state.boot_id,
@@ -61,6 +62,9 @@ async def mqtt_loop(
     session_factory: async_sessionmaker,
 ) -> None:
     backoff = 2.0
+    home_loads = HomeLoadsEnergy()
+    with contextlib.suppress(Exception):
+        await home_loads.restore(session_factory, settings.device_id)
     while True:
         cfg = await load_effective_mqtt_config(session_factory, settings)
         if not cfg.enabled or not cfg.host:
@@ -141,12 +145,7 @@ async def mqtt_loop(
                     else None
                 )
 
-                home_loads_day = datetime.now(tz=timezone.utc).astimezone().date().isoformat()
-                home_loads_last_ts: float | None = None
-                home_loads_kwh: dict[str, float] = {}
-
                 async def _consume_messages() -> None:
-                    nonlocal home_loads_day, home_loads_last_ts, home_loads_kwh
                     async for message in client.messages:
                         topic_str = str(message.topic)
                         raw_bytes = bytes(message.payload)
@@ -160,20 +159,7 @@ async def mqtt_loop(
                                         if isinstance(v, (int, float))
                                         or (isinstance(v, str) and v.strip().replace(".", "", 1).replace("-", "", 1).isdigit())
                                     }
-                                    now_dt = datetime.now(tz=timezone.utc).astimezone()
-                                    today_str = now_dt.date().isoformat()
-                                    if today_str != home_loads_day:
-                                        home_loads_day = today_str
-                                        home_loads_kwh = {}
-                                        home_loads_last_ts = None
-                                    now_ts = now_dt.timestamp()
-                                    if home_loads_last_ts is not None:
-                                        dt_s = max(0.0, min(300.0, now_ts - home_loads_last_ts))
-                                        for k, w in clean.items():
-                                            if isinstance(w, (int, float)) and w > 0:
-                                                home_loads_kwh[k] = home_loads_kwh.get(k, 0.0) + (float(w) * dt_s / 3_600_000.0)
-                                    home_loads_last_ts = now_ts
-                                    clean["daily_kwh"] = {k: round(v, 3) for k, v in home_loads_kwh.items()}
+                                    clean["daily_kwh"] = home_loads.add(clean, datetime.now(tz=timezone.utc))
                                     await engine.update_component_health("home_loads", "online", clean)
                             except Exception as exc:
                                 logger.debug("Ignoring malformed home_loads payload: %s", exc)
@@ -229,9 +215,12 @@ async def mqtt_loop(
 
 
 async def esp32_rest_loop(settings: CollectorSettings, engine: IngestionEngine) -> None:
-    if not settings.esp32_enabled or not settings.esp32_password:
-        logger.info("ESP32 REST bootstrap/backfill skipped (disabled or password not configured)")
+    # The ESP32 answers GET requests without a password: only commands need it.
+    if not settings.esp32_enabled:
+        logger.info("ESP32 REST bootstrap/backfill skipped (disabled)")
         return
+    if not settings.esp32_password:
+        logger.warning("ESP32_PASSWORD not set: data is read, but the Companion cannot send commands to the ESP32")
 
     client = Esp32ReadOnlyClient(settings.esp32_url, settings.esp32_username, settings.esp32_password)
     did_bootstrap = False
@@ -329,7 +318,7 @@ async def main() -> None:
             await asyncio.sleep(2.0)
 
     tasks = [mqtt_loop(settings, engine, session_factory), esp32_rest_loop(settings, engine)]
-    if settings.esp32_enabled and settings.esp32_password:
+    if settings.esp32_enabled:
         log_client = Esp32ReadOnlyClient(settings.esp32_url, settings.esp32_username, settings.esp32_password)
         tasks.append(esp_log_loop(log_client))
 

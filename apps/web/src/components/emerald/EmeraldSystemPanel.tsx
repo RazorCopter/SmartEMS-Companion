@@ -61,7 +61,7 @@ export function EmeraldSystemPanel({ system, variant = "panel" }: Props) {
     { key: "mqtt", icon: Radio, label: "MQTT", tone: mqttMeta.tone, value: comps.mqtt?.status === "online" ? "Connesso" : mqttMeta.label, tip: null as string | null },
     { key: "ha", icon: Home, label: "Home Assistant", tone: haMeta.tone, value: haMeta.label === "Attivo" ? "Online" : haMeta.label, tip: null as string | null },
     { key: "ctrl", icon: Lock, label: "Controllo reale", tone: espStatus.realControlTone, value: espStatus.realControlValue, tip: null as string | null },
-    { key: "mode", icon: Activity, label: "Modalità ESP", tone: espStatus.modeTone, value: espStatus.modeLabel.replace(/^ESP · /, ""), tip: null as string | null },
+    { key: "mode", icon: Activity, label: "Modalità ESP", tone: espStatus.modeTone, value: espStatus.modeLabel, tip: null as string | null },
     { key: "aux", icon: HardDrive, label: "AUX", tone: system.aux1State !== "OFF" ? ("ok" as const) : ("neutral" as const), value: system.aux1State, tip: null as string | null },
     { key: "ntp", icon: Database, label: "NTP", tone: ntpMeta.tone, value: comps.ntp?.status === "online" ? "Sync" : ntpMeta.label, tip: null as string | null },
   ];

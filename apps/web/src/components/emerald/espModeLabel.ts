@@ -1,5 +1,14 @@
 export type EspTone = "ok" | "warn" | "shadow" | "neutral";
 
+/** The only names for who is driving the inverter: every page uses these. */
+export const CONTROL_LABELS = {
+  simulation: "Simulazione",
+  active: "Controllo attivo",
+  native: "Delegato all'inverter",
+  hold: "Sospeso per sicurezza",
+  unknown: "Stato sconosciuto",
+} as const;
+
 export interface EspControlStatus {
   modeLabel: string;
   modeTone: EspTone;
@@ -17,7 +26,7 @@ export function espControlStatus(snapshot?: {
   const ageMs = typeof timestamp === "string" ? Date.now() - Date.parse(timestamp) : NaN;
   if (!Number.isFinite(ageMs) || ageMs < -5000 || ageMs > 30000) {
     return {
-      modeLabel: "ESP · stato sconosciuto",
+      modeLabel: CONTROL_LABELS.unknown,
       modeTone: "neutral",
       realControlValue: "N/D",
       realControlTone: "neutral",
@@ -26,7 +35,7 @@ export function espControlStatus(snapshot?: {
   }
   if (detail?.runtime_state === "LIVE_FAILSAFE_HOLD") {
     return {
-      modeLabel: "ESP · LIVE · Failsafe Hold",
+      modeLabel: CONTROL_LABELS.hold,
       modeTone: "warn",
       realControlValue: "Sospeso (Failsafe)",
       realControlTone: "warn",
@@ -35,7 +44,7 @@ export function espControlStatus(snapshot?: {
   }
   if (detail?.operating_mode === "SHADOW") {
     return {
-      modeLabel: "ESP · SHADOW",
+      modeLabel: CONTROL_LABELS.simulation,
       modeTone: "warn",
       realControlValue: "Disabilitato",
       realControlTone: "warn",
@@ -44,7 +53,7 @@ export function espControlStatus(snapshot?: {
   }
   if (detail?.operating_mode !== "LIVE") {
     return {
-      modeLabel: "ESP · stato sconosciuto",
+      modeLabel: CONTROL_LABELS.unknown,
       modeTone: "neutral",
       realControlValue: "N/D",
       realControlTone: "neutral",
@@ -52,11 +61,7 @@ export function espControlStatus(snapshot?: {
     };
   }
   const nativeDelegated = detail.live_delegated_native === true;
-  const modeLabel = nativeDelegated
-    ? "ESP · LIVE · Self-Use nativo"
-    : detail.live_trainer === true
-      ? "ESP · LIVE · Trainer"
-      : "ESP · LIVE · ExtEMS";
+  const modeLabel = nativeDelegated ? CONTROL_LABELS.native : CONTROL_LABELS.active;
   const liveTone = nativeDelegated ? "shadow" : "ok";
   return {
     modeLabel,

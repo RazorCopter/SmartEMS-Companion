@@ -15,6 +15,7 @@ import { EmeraldDecisionCard } from "./EmeraldDecisionCard";
 import { EmeraldEnergyMonitor } from "./EmeraldEnergyMonitor";
 import { EmeraldKpiSection } from "./EmeraldKpiSection";
 import { EmeraldSystemPanel } from "./EmeraldSystemPanel";
+import { PlantStatusCard } from "./PlantStatusCard";
 
 interface Props {
   vm: DashboardViewModels;
@@ -122,6 +123,8 @@ export function EmeraldDashboardLayout({ vm, chartRange, onChangeChartRange, ems
           </button>
         }
       />
+
+      <PlantStatusCard status={vm.status} telemetry={flowTelemetry} plan={vm.plan} />
 
       <EmeraldKpiSection
         kpis={vm.kpis}

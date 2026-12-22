@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import logging
 import time
@@ -10,7 +11,7 @@ from typing import Any
 import uuid
 
 from prometheus_client import Counter, Gauge
-from sqlalchemy import select, text
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -53,6 +54,10 @@ from energy_domain.notifications import (
 )
 
 logger = logging.getLogger(__name__)
+
+# A longer silence closes the strategy interval instead of stretching it over the hole.
+INTERVAL_MAX_GAP = timedelta(minutes=10)
+UNREACHABLE_STABLE_FOR = timedelta(seconds=60)
 
 MQTT_MESSAGES_TOTAL = Counter(
     "companion_mqtt_messages_total",
@@ -100,8 +105,9 @@ class DeviceRuntimeState:
     active_interval_id: int | None = None
     active_interval_strategy: str | None = None
     active_interval_state: str | None = None
-    active_interval_start: datetime | None = None
-    active_interval_count: int = 0
+    active_interval_end: datetime | None = None
+    unreachable_active: bool = False
+    unreachable_changed_since: datetime | None = None
     needs_backfill: bool = False
 
 
@@ -132,6 +138,9 @@ class IngestionEngine:
         self._esp32_diag_cache: dict[str, Any] = {}
         self._notif_cache: dict[str, Any] | None = None
         self._notif_cache_ts: float = 0.0
+        # MQTT and REST feed decisions concurrently: strategy intervals need one writer at a time.
+        self._decision_lock = asyncio.Lock()
+        self._backfilled_at: list[datetime] = []
 
     async def bootstrap_from_db(self) -> None:
         """Restores last known boot_id, seq, and uptime_ms on collector restart."""
@@ -153,6 +162,29 @@ class IngestionEngine:
             if last_tel:
                 self.state.last_telemetry_ts = last_tel.source_timestamp
 
+            self._track_interval(
+                (
+                    await session.execute(
+                        select(EmsStrategyInterval)
+                        .where(EmsStrategyInterval.device_id == self.device_id)
+                        .order_by(EmsStrategyInterval.started_at.desc())
+                        .limit(1)
+                    )
+                ).scalar_one_or_none()
+            )
+            last_unreachable = (
+                await session.execute(
+                    select(EmsEvent.event_type)
+                    .where(
+                        EmsEvent.device_id == self.device_id,
+                        EmsEvent.event_type.in_(["TARGET_UNREACHABLE", "TARGET_UNREACHABLE_END"]),
+                    )
+                    .order_by(EmsEvent.occurred_at.desc())
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+            self.state.unreachable_active = last_unreachable == "TARGET_UNREACHABLE"
+
     def _topic_suffix(self, topic: str) -> str:
         prefix = f"{self.base_topic}/"
         if topic.startswith(prefix):
@@ -168,8 +200,23 @@ class IngestionEngine:
         retain: bool = False,
         received_at: datetime | None = None,
     ) -> None:
-        now = received_at or datetime.now(timezone.utc)
         suffix = self._topic_suffix(topic)
+        lock = self._decision_lock if suffix in {"ems/decision", "ems/state"} else contextlib.nullcontext()
+        async with lock:
+            await self._ingest_mqtt_message(topic, suffix, payload_bytes, qos=qos, retain=retain, received_at=received_at)
+        await self._notify_live(suffix)
+
+    async def _ingest_mqtt_message(
+        self,
+        topic: str,
+        suffix: str,
+        payload_bytes: bytes,
+        *,
+        qos: int,
+        retain: bool,
+        received_at: datetime | None,
+    ) -> None:
+        now = received_at or datetime.now(timezone.utc)
         raw_text = payload_bytes.decode("utf-8", errors="replace")
         parsed_json: dict[str, Any] | None = None
         schema_valid = True
@@ -244,8 +291,6 @@ class IngestionEngine:
 
             await session.commit()
 
-        await self._notify_live(suffix)
-
     async def ingest_rest_telemetry(self, data: dict[str, Any], received_at: datetime | None = None) -> None:
         now = received_at or datetime.now(timezone.utc)
         async with self.session_factory() as session:
@@ -263,10 +308,12 @@ class IngestionEngine:
     async def ingest_rest_decisions(self, items: list[dict[str, Any]], received_at: datetime | None = None) -> int:
         now = received_at or datetime.now(timezone.utc)
         inserted = 0
-        async with self.session_factory() as session:
+        async with self._decision_lock, self.session_factory() as session:
+            self._backfilled_at.clear()
             for item in sorted(items, key=lambda r: int(r.get("seq", 0))):
                 if await self._handle_decision(session, item, now, from_backfill=True):
                     inserted += 1
+            await self._rebuild_strategy_intervals(session, self._backfilled_at)
             await session.commit()
         if inserted:
             await self._notify_live("ems/decision")
@@ -311,17 +358,14 @@ class IngestionEngine:
             "sketch_free",
             "reads",
             "errors",
+            "executed",
+            "modbus_write_count",
         )
         for k in keys:
             val = raw.get(k)
             if val is not None:
                 self._esp32_diag_cache[k] = val
-        return {
-            **self._esp32_diag_cache,
-            "mode": self._esp32_diag_cache.get("mode", "SHADOW"),
-            "executed": bool(self._esp32_diag_cache.get("executed", False)),
-            "modbus_write_count": int(self._esp32_diag_cache.get("modbus_write_count", 0)),
-        }
+        return dict(self._esp32_diag_cache)
 
     async def ingest_rest_health_bundle(
         self,
@@ -348,7 +392,7 @@ class IngestionEngine:
                 await self._upsert_device(
                     session,
                     firmware=health.get("firmware"),
-                    mode=health.get("mode", "SHADOW"),
+                    mode=health.get("mode"),
                     seen_at=now,
                 )
             if time_info is not None:
@@ -435,7 +479,7 @@ class IngestionEngine:
         session: AsyncSession,
         *,
         firmware: str | None = None,
-        mode: str = "SHADOW",
+        mode: str | None = None,
         boot_id: str | None = None,
         last_seq: int | None = None,
         last_uptime_ms: int | None = None,
@@ -443,9 +487,10 @@ class IngestionEngine:
     ) -> None:
         values: dict[str, Any] = {
             "device_id": self.device_id,
-            "operating_mode": mode,
             "last_seen_at": seen_at or datetime.now(timezone.utc),
         }
+        if mode:
+            values["operating_mode"] = mode
         if firmware:
             values["firmware_version"] = firmware
         if boot_id:
@@ -622,6 +667,10 @@ class IngestionEngine:
         tel = TelemetryPayload.model_validate(data)
         src_ts = tel.timestamp if (tel.timestamp and tel.time_valid is not False) else now
         uptime_ms = tel.uptime_ms or 0
+        if "shadow" in tel.model_fields_set and tel.shadow is not None:
+            shadow = tel.shadow
+        else:
+            shadow = self.state.last_operating_mode != "LIVE"
 
         stmt = (
             insert(TelemetrySample)
@@ -654,9 +703,9 @@ class IngestionEngine:
                 errors=tel.errors,
                 fault=tel.fault,
                 telemetry_valid=tel.telemetry_valid,
-                shadow=True,
+                shadow=shadow,
                 aux1=tel.aux1,
-                modbus_write_count=0,
+                modbus_write_count=tel.modbus_write_count,
                 mqtt_connected=tel.mqtt,
                 quality_json={k: v.model_dump() for k, v in tel.quality.items()},
                 provenance=provenance,
@@ -721,7 +770,8 @@ class IngestionEngine:
             session,
             "modbus",
             modbus_status,
-            {"reads": tel.reads, "errors": tel.errors, "fault": tel.fault, "modbus_write_count": 0},
+            {"reads": tel.reads, "errors": tel.errors, "fault": tel.fault,
+             "modbus_write_count": tel.modbus_write_count},
             now,
         )
         await self._upsert_health(
@@ -836,7 +886,13 @@ class IngestionEngine:
         inserted = bool(res.rowcount)
 
         if inserted:
-            await self._update_strategy_interval(session, dec, boot_id, src_ts)
+            if from_backfill:
+                # The caller rebuilds the intervals once, after the whole batch.
+                self._backfilled_at.append(src_ts)
+            elif self.state.active_interval_end is not None and src_ts < self.state.active_interval_end:
+                await self._rebuild_strategy_intervals(session, [src_ts])
+            else:
+                await self._update_strategy_interval(session, dec, boot_id, src_ts)
             if not from_backfill:
                 await self._detect_decision_events(session, dec, src_ts)
 
@@ -866,14 +922,15 @@ class IngestionEngine:
             self.state.active_interval_id is not None
             and self.state.active_interval_strategy == dec.strategy
             and self.state.active_interval_state == dec.state
-            and self.state.active_interval_start is not None
+            and self.state.active_interval_end is not None
+            and ts - self.state.active_interval_end <= INTERVAL_MAX_GAP
         ):
             interval = await session.get(EmsStrategyInterval, self.state.active_interval_id)
             if interval:
                 interval.ended_at = ts
                 interval.duration_s = max(0, int((ts - interval.started_at).total_seconds()))
                 interval.decision_count += 1
-                self.state.active_interval_count = interval.decision_count
+                self.state.active_interval_end = ts
                 return
 
         interval = EmsStrategyInterval(
@@ -889,11 +946,116 @@ class IngestionEngine:
         )
         session.add(interval)
         await session.flush()
-        self.state.active_interval_id = interval.id
-        self.state.active_interval_strategy = dec.strategy
-        self.state.active_interval_state = dec.state
-        self.state.active_interval_start = ts
-        self.state.active_interval_count = 1
+        self._track_interval(interval)
+
+    def _track_interval(self, interval: EmsStrategyInterval | None) -> None:
+        self.state.active_interval_id = interval.id if interval else None
+        self.state.active_interval_strategy = interval.strategy if interval else None
+        self.state.active_interval_state = interval.state if interval else None
+        self.state.active_interval_end = interval.ended_at if interval else None
+
+    async def _rebuild_strategy_intervals(self, session: AsyncSession, inserted_at: list[datetime]) -> None:
+        """Recomputes, in time order, the intervals touched by decisions that arrived late.
+
+        Appending them to the open interval would reopen strategies that had already ended.
+        """
+        if not inserted_at:
+            return
+        window_start = min(inserted_at)
+        await session.flush()
+        islands = (
+            await session.execute(
+                text(
+                    """
+                    WITH d AS (
+                        SELECT source_timestamp AS ts, seq, boot_id, strategy, configured_strategy, state,
+                               CASE WHEN strategy = LAG(strategy) OVER w AND state = LAG(state) OVER w
+                                     AND source_timestamp - LAG(source_timestamp) OVER w <= :max_gap
+                                    THEN 0 ELSE 1 END AS starts
+                        FROM ems_decisions
+                        WHERE device_id = :dev AND source_timestamp >= :s
+                        WINDOW w AS (ORDER BY source_timestamp, seq)
+                    ), g AS (
+                        SELECT d.*, SUM(starts) OVER (ORDER BY ts, seq) AS grp FROM d
+                    )
+                    SELECT MIN(ts) AS started_at, MAX(ts) AS ended_at, COUNT(*) AS n,
+                           (ARRAY_AGG(boot_id ORDER BY ts, seq))[1] AS boot_id,
+                           MIN(strategy) AS strategy, MIN(state) AS state,
+                           (ARRAY_AGG(configured_strategy ORDER BY ts, seq))[1] AS configured_strategy
+                    FROM g
+                    GROUP BY grp
+                    ORDER BY 1
+                    """
+                ),
+                {"dev": self.device_id, "s": window_start, "max_gap": INTERVAL_MAX_GAP},
+            )
+        ).all()
+
+        previous = (
+            await session.execute(
+                select(EmsStrategyInterval)
+                .where(EmsStrategyInterval.device_id == self.device_id, EmsStrategyInterval.started_at < window_start)
+                .order_by(EmsStrategyInterval.started_at.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if previous is not None and previous.ended_at >= window_start:
+            # Cut the interval at the last decision before the window; the islands cover the rest.
+            already_counted = (
+                await session.execute(
+                    select(func.count())
+                    .select_from(EmsDecision)
+                    .where(
+                        EmsDecision.device_id == self.device_id,
+                        EmsDecision.source_timestamp >= window_start,
+                        EmsDecision.source_timestamp <= previous.ended_at,
+                    )
+                )
+            ).scalar_one() - sum(1 for ts in inserted_at if ts <= previous.ended_at)
+            last_before = (
+                await session.execute(
+                    select(EmsDecision.source_timestamp)
+                    .where(EmsDecision.device_id == self.device_id, EmsDecision.source_timestamp < window_start)
+                    .order_by(EmsDecision.source_timestamp.desc())
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+            previous.ended_at = max(previous.started_at, last_before or previous.started_at)
+            previous.decision_count = max(1, previous.decision_count - already_counted)
+        await session.execute(
+            delete(EmsStrategyInterval).where(
+                EmsStrategyInterval.device_id == self.device_id, EmsStrategyInterval.started_at >= window_start
+            )
+        )
+
+        last = previous
+        for index, island in enumerate(islands):
+            continues = (
+                index == 0
+                and previous is not None
+                and (previous.strategy, previous.state) == (island.strategy, island.state)
+                and island.started_at - previous.ended_at <= INTERVAL_MAX_GAP
+            )
+            if continues:
+                previous.ended_at = island.ended_at
+                previous.decision_count += island.n
+                continue
+            last = EmsStrategyInterval(
+                device_id=self.device_id,
+                boot_id=island.boot_id,
+                strategy=island.strategy,
+                configured_strategy=island.configured_strategy,
+                state=island.state,
+                started_at=island.started_at,
+                ended_at=island.ended_at,
+                duration_s=int((island.ended_at - island.started_at).total_seconds()),
+                decision_count=island.n,
+            )
+            session.add(last)
+        if previous is not None:
+            previous.duration_s = max(0, int((previous.ended_at - previous.started_at).total_seconds()))
+        await session.flush()
+        self._track_interval(last)
 
     async def _detect_decision_events(
         self, session: AsyncSession, dec: DecisionAuditPayload, ts: datetime
@@ -921,16 +1083,7 @@ class IngestionEngine:
                 metadata={"seq": dec.seq, "soc": dec.soc},
             )
 
-        if dec.unreachable:
-            await self._emit_event(
-                session,
-                occurred_at=ts,
-                event_type="TARGET_UNREACHABLE",
-                severity="warning",
-                title="Target SOC irraggiungibile con i limiti attuali",
-                detail=f"Richiesti {dec.average_w} W medi, limite {dec.safety_max_w} W",
-                metadata={"seq": dec.seq, "average_w": dec.average_w, "safety_max_w": dec.safety_max_w},
-            )
+        await self._detect_unreachable(session, dec, ts)
 
         if dec.safety_reason != self.state.last_safety_reason:
             if dec.safety_reason == "SOC_RESERVE":
@@ -1025,6 +1178,39 @@ class IngestionEngine:
                 )
             self.state.last_ha_online = ha_on
 
+    async def _detect_unreachable(self, session: AsyncSession, dec: DecisionAuditPayload, ts: datetime) -> None:
+        """One event when the target becomes unreachable and one when it ends, both after a stable minute."""
+        if bool(dec.unreachable) == self.state.unreachable_active:
+            self.state.unreachable_changed_since = None
+            return
+        if self.state.unreachable_changed_since is None:
+            self.state.unreachable_changed_since = ts
+        if ts - self.state.unreachable_changed_since < UNREACHABLE_STABLE_FOR:
+            return
+        since = self.state.unreachable_changed_since
+        self.state.unreachable_active = bool(dec.unreachable)
+        self.state.unreachable_changed_since = None
+        if dec.unreachable:
+            await self._emit_event(
+                session,
+                occurred_at=since,
+                event_type="TARGET_UNREACHABLE",
+                severity="warning",
+                title="Target SOC irraggiungibile con i limiti attuali",
+                detail=f"Richiesti {dec.average_w} W medi, limite {dec.safety_max_w} W",
+                metadata={"seq": dec.seq, "average_w": dec.average_w, "safety_max_w": dec.safety_max_w},
+            )
+        else:
+            await self._emit_event(
+                session,
+                occurred_at=since,
+                event_type="TARGET_UNREACHABLE_END",
+                severity="info",
+                title="Target SOC di nuovo raggiungibile o sessione terminata",
+                detail=f"Strategia {dec.strategy} · SOC {dec.soc}%",
+                metadata={"seq": dec.seq, "soc": dec.soc},
+            )
+
     async def _handle_ack(self, session: AsyncSession, data: dict[str, Any], now: datetime) -> None:
         ack = AuxEventPayload.model_validate(data)
         ts = ack.timestamp or now
@@ -1047,7 +1233,7 @@ class IngestionEngine:
                 event_type="AUX_COMMAND",
                 severity="info" if ack.accepted else "warning",
                 title=f"Comando AUX / MQTT ACK: {ack.reason}",
-                detail=f"AUX1={ack.aux1} · accepted={ack.accepted} · executed=false",
+                detail=f"AUX1={ack.aux1} · accepted={ack.accepted}",
                 metadata=data,
             )
 
@@ -1111,7 +1297,18 @@ class IngestionEngine:
                 "runtime_state": man.runtime_state,
                 "fault_count_15m": man.fault_count_15m,
             }
-            if self.state.last_operating_mode == "LIVE" and mode_now == "SHADOW":
+            requested_shadow = man.desired_mode == "SHADOW" and man.runtime_state != "LIVE_FAILSAFE_HOLD"
+            if self.state.last_operating_mode == "LIVE" and mode_now == "SHADOW" and requested_shadow:
+                await self._emit_event(
+                    session,
+                    occurred_at=ts,
+                    event_type="MODE_SHADOW_REQUESTED",
+                    severity="info",
+                    title="Passaggio a SHADOW richiesto",
+                    detail="Controllo rilasciato all'inverter su richiesta dell'utente",
+                    metadata=meta,
+                )
+            elif self.state.last_operating_mode == "LIVE" and mode_now == "SHADOW":
                 is_hold = man.runtime_state == "LIVE_FAILSAFE_HOLD"
                 await self._emit_event(
                     session,

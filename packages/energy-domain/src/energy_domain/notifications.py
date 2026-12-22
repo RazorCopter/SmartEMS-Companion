@@ -130,9 +130,9 @@ _EVENT_ICONS: dict[str, str] = {
     "ESP_REBOOT": "🔄",
     "HA_OFFLINE": "🏠",
     "HA_ONLINE": "🏡",
-    "STRATEGY_CHANGED": "⚡",
+    "STRATEGY_CHANGE": "⚡",
     "DAILY_DIGEST": "📊",
-    "TEST_NOTIFICATION": "🛰️",
+    "TELEGRAM_TEST": "🛰️",
 }
 
 _SEVERITY_BADGES: dict[str, str] = {

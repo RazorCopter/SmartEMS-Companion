@@ -11,6 +11,8 @@ import {
   humanDecisionDetail,
   strategyLabel,
 } from "../lib/format";
+import { espControlStatus } from "../components/emerald/espModeLabel";
+import { buildTodayPlan, describePlant, localMinuteOfDay, type BlockedDischarge, type PlantStatus, type TodayPlan } from "../lib/plantStatus";
 import { buildEnergyFlowModel, type DerivedEnergyFlow } from "../components/shared/energyFlowModel";
 
 export type LiveChartRange = "1h" | "3h" | "6h" | "12h" | "today";
@@ -22,6 +24,7 @@ export interface LiveResponse {
   telemetry: any;
   decision: any;
   config?: any;
+  blocked_discharge?: BlockedDischarge | null;
   kpi_today: any;
   kpi_yesterday: any;
   comparison_yesterday?: { available: boolean; reason: string };
@@ -185,6 +188,8 @@ export interface DashboardViewModels {
   raw: LiveResponse;
   telemetry: any;
   telStateClass: "ok" | "warn" | "err";
+  status: PlantStatus;
+  plan: TodayPlan | null;
   energyFlow: EnergyFlowViewModel;
   decision: DecisionViewModel;
   kpis: DailyKpiViewModel;
@@ -255,20 +260,53 @@ function buildStrategyMarkAreas(series: any[]): any[] {
   });
 }
 
+function findLastIndex<T>(items: T[], test: (item: T) => boolean): number {
+  for (let i = items.length - 1; i >= 0; i--) if (test(items[i])) return i;
+  return -1;
+}
+
+/** Index of the first slot at or after the deadline, only when the deadline falls inside the chart. */
+function deadlineIndex(timestamps: string[], tz: string, deadlineMinute: number): number {
+  let previous: number | null = null;
+  for (let i = 0; i < timestamps.length; i++) {
+    const minute = localMinuteOfDay(timestamps[i], tz);
+    if (minute === deadlineMinute || (previous !== null && previous < deadlineMinute && minute > deadlineMinute)) return i;
+    previous = minute;
+  }
+  return -1;
+}
+
+/** Adds empty slots up to the deadline, so that the chart also shows where the charge has to go. */
+function withFutureSlots(series: any[], tz: string, plan: TodayPlan | null): string[] {
+  const timestamps = series.map((p) => String(p.timestamp));
+  if (!plan?.active || series.length < 2) return timestamps;
+  const last = Date.parse(timestamps[timestamps.length - 1]);
+  const step = last - Date.parse(timestamps[timestamps.length - 2]);
+  const missingMin = plan.deadlineMinute - localMinuteOfDay(timestamps[timestamps.length - 1], tz);
+  if (!(step > 0) || missingMin <= 0) return timestamps;
+  for (let t = last + step; t < last + missingMin * 60000 + step; t += step) timestamps.push(new Date(t).toISOString());
+  return timestamps;
+}
+
 export function buildLiveChartOption(
   series: any[],
   timezone: string,
   chartPalette: ChartPalette,
+  plan: TodayPlan | null = null,
+  extendToDeadline = false,
 ): EChartsOption {
+  const tz = timezone || "Europe/Rome";
   const strategyAreas = buildStrategyMarkAreas(series);
-    const xLabels = series.map((p) =>
-      new Date(p.timestamp).toLocaleTimeString("it-IT", {
-        timeZone: timezone || "Europe/Rome",
-        hour: "2-digit",
-        minute: "2-digit",
-      }),
-    );
-    const targetIdx = xLabels.findIndex((lbl) => lbl === "15:30");
+  const timestamps = withFutureSlots(series, tz, extendToDeadline ? plan : null);
+  const xLabels = timestamps.map((iso) =>
+    new Date(iso).toLocaleTimeString("it-IT", { timeZone: tz, hour: "2-digit", minute: "2-digit" }),
+  );
+  const targetIdx = plan ? deadlineIndex(timestamps, tz, plan.deadlineMinute) : -1;
+  const lastIdx = findLastIndex(series, (p) => typeof p.soc === "number");
+  const planLine =
+    plan?.active && targetIdx > lastIdx && lastIdx >= 0
+      ? timestamps.map((_, i) => (i === lastIdx ? series[i].soc : i === targetIdx ? plan.targetPct : null))
+      : null;
     return {
     grid: { top: 36, right: 44, bottom: 28, left: 46 },
     tooltip: bklitTooltipConfig(chartPalette),
@@ -321,7 +359,7 @@ export function buildLiveChartOption(
                 symbol: "none",
                 silent: true,
                 lineStyle: { color: "rgba(56, 189, 248, 0.65)", type: "dashed", width: 1.3 },
-                label: { formatter: "Target 15:30", color: "#38bdf8", fontSize: 10.5, position: "insideEndTop" },
+                label: { formatter: `Scadenza ${plan?.deadlineLabel}`, color: "#38bdf8", fontSize: 10.5, position: "insideEndTop" },
                 data: [{ xAxis: targetIdx }],
               }
             : undefined,
@@ -366,6 +404,20 @@ export function buildLiveChartOption(
         itemStyle: { color: chartPalette.soc },
         data: series.map((p) => p.soc),
       },
+      ...(planLine
+        ? [
+            {
+              name: "SOC richiesto",
+              type: "line" as const,
+              yAxisIndex: 1,
+              connectNulls: true,
+              showSymbol: false,
+              lineStyle: { color: "#38bdf8", width: 1.8, type: "dotted" as const },
+              itemStyle: { color: "#38bdf8" },
+              data: planLine,
+            },
+          ]
+        : []),
     ],
   };
 }
@@ -375,6 +427,7 @@ export function buildDashboardViewModels(
   histSeries: any[],
   chartPalette: ChartPalette,
   chartRange: LiveChartRange,
+  policy: { deadline_minute?: number; soc_target?: number } | null = null,
 ): DashboardViewModels {
   const tel = live.telemetry;
   const dec = live.decision;
@@ -505,6 +558,8 @@ export function buildDashboardViewModels(
       (live.config?.sem_topic_present || Object.keys(comps).includes("home_assistant")),
   );
 
+  const control = espControlStatus(comps.aux1);
+  const plan = buildTodayPlan(policy, dec, live.generated_at, live.timezone);
   const auxDetail = comps.aux1?.detail ?? {};
   const isLiveMode = auxDetail.operating_mode === "LIVE";
   const writeCount = typeof auxDetail.modbus_write_count === "number" ? auxDetail.modbus_write_count : 0;
@@ -513,7 +568,7 @@ export function buildDashboardViewModels(
     components: comps,
     anyOffline: Object.values(comps).some((c) => c?.status === "offline"),
     resources: live.resources ?? {},
-    modalitaEsp: `${isLiveMode ? "LIVE" : "SHADOW"} · ${strategyLabel(dec?.strategy)}`,
+    modalitaEsp: `${control.modeLabel} · ${strategyLabel(dec?.strategy)}`,
     controlloReale: isLiveMode ? `Abilitato (${writeCount} scritture Modbus)` : `Disabilitato (${writeCount} scritture Modbus)`,
     aux1State: String(comps.aux1?.detail?.aux1 ?? "OFF"),
     semOnline,
@@ -523,6 +578,14 @@ export function buildDashboardViewModels(
     raw: live,
     telemetry: tel,
     telStateClass: !tel ? "warn" : tel.stale ? "warn" : tel.fault ? "err" : "ok",
+    status: describePlant({
+      telemetry: tel,
+      strategy: dec?.strategy,
+      reservePct: dec?.effective_soc_min ?? live.config?.soc_min ?? null,
+      controlLabel: control.modeLabel,
+      blockedDischarge: live.blocked_discharge,
+    }),
+    plan,
     energyFlow,
     decision,
     kpis,
@@ -530,7 +593,7 @@ export function buildDashboardViewModels(
     system,
     liveChart: {
       title: CHART_RANGE_TITLES[chartRange],
-      option: buildLiveChartOption(histSeries, live.timezone, chartPalette),
+      option: buildLiveChartOption(histSeries, live.timezone, chartPalette, plan, chartRange === "today"),
     },
     eventsTop3: (live.grouped_events ?? live.recent_events ?? []).slice(0, 3),
     generatedAt: live.generated_at,

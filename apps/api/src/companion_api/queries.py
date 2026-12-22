@@ -8,11 +8,10 @@ import time
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import Integer, desc, func, select, text
+from sqlalchemy import Integer, and_, case, desc, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from companion_db.models import (
-    AuxEvent,
     CompanionSetting,
     ConfigurationRevision,
     Device,
@@ -29,12 +28,8 @@ from companion_db.models import (
 from energy_domain import (
     EnergyTotals,
     ProcessResourceSampler,
-    SemComparisonThresholds,
     compute_kpis,
-    compute_setpoint_churn,
-    summarize_comparisons,
 )
-from energy_domain.sem_compare import ComparisonPoint
 
 _API_RESOURCE_SAMPLER = ProcessResourceSampler("/")
 _DB_FOOTPRINT_CACHE: dict[str, Any] = {"ts": 0.0, "data": None}
@@ -273,9 +268,9 @@ def _telemetry_to_dict(row: TelemetrySample | None, now: datetime) -> dict[str, 
         "errors": row.errors,
         "fault": row.fault,
         "telemetry_valid": row.telemetry_valid,
-        "shadow": True,
+        "shadow": row.shadow,
         "aux1": row.aux1,
-        "modbus_write_count": 0,
+        "modbus_write_count": row.modbus_write_count,
         "mqtt_connected": row.mqtt_connected,
         "quality": row.quality_json,
         "provenance": row.provenance,
@@ -435,8 +430,8 @@ async def query_energy_kpi(
     exp_wh = float(row.grid_export_wh) if row.grid_export_wh is not None else None
     chg_wh = float(row.battery_charge_wh) if row.battery_charge_wh is not None else None
     dis_wh = float(row.battery_discharge_wh) if row.battery_discharge_wh is not None else None
-    raw_sc_wh = float(row.self_consumed_pv_wh) * cal_factor if row.self_consumed_pv_wh is not None else None
-    sc_wh = min(raw_sc_wh, pv_wh) if (raw_sc_wh is not None and pv_wh is not None) else raw_sc_wh
+    # The meter-side export is not affected by the PV calibration: only the produced energy is.
+    sc_wh = max(0.0, pv_wh - exp_wh) if (pv_wh is not None and exp_wh is not None) else None
 
     losses_wh: float | None = None
     if all(v is not None for v in (pv_wh, load_wh, imp_wh, exp_wh, chg_wh, dis_wh)):
@@ -772,6 +767,49 @@ async def power_balance_hour(session: AsyncSession, device_id: str) -> list[dict
     return rows
 
 
+BLOCKED_DISCHARGE_MIN = timedelta(minutes=5)
+_BLOCKED_DISCHARGE_CACHE: dict[str, Any] = {"ts": 0.0, "key": None, "data": None}
+
+
+async def query_blocked_discharge(
+    session: AsyncSession, device_id: str, reserve_pct: float, now: datetime
+) -> dict[str, Any] | None:
+    """Ongoing period with an idle battery above its reserve while the house buys energy."""
+    now_mono = time.monotonic()
+    key = (device_id, reserve_pct)
+    if _BLOCKED_DISCHARGE_CACHE["key"] == key and now_mono - _BLOCKED_DISCHARGE_CACHE["ts"] < 30.0:
+        return _BLOCKED_DISCHARGE_CACHE["data"]
+    row = (
+        await session.execute(
+            text(
+                """
+                WITH m AS (
+                    SELECT time_bucket('1 minute', source_timestamp) AS b, AVG(grid_w) AS grid_w,
+                           COALESCE(AVG(battery_w) BETWEEN -50 AND 50 AND AVG(grid_w) > 100
+                                    AND MIN(soc) > :reserve + 2, FALSE) AS blocked
+                    FROM telemetry_samples
+                    WHERE device_id = :dev AND source_timestamp >= :s AND source_timestamp <= :e
+                    GROUP BY 1
+                )
+                SELECT MIN(b) AS since, MAX(b) AS until, SUM(grid_w) / 60000.0 AS kwh
+                FROM m
+                WHERE b > COALESCE((SELECT MAX(b) FROM m WHERE NOT blocked), '-infinity')
+                """
+            ),
+            {"dev": device_id, "reserve": reserve_pct, "s": now - timedelta(hours=12), "e": now},
+        )
+    ).one()
+    data = None
+    if row.since is not None and row.until - row.since >= BLOCKED_DISCHARGE_MIN and now - row.until < timedelta(minutes=3):
+        data = {
+            "since": row.since.isoformat(),
+            "duration_s": int((now - row.since).total_seconds()),
+            "imported_kwh": round(float(row.kwh), 2),
+        }
+    _BLOCKED_DISCHARGE_CACHE.update(ts=now_mono, key=key, data=data)
+    return data
+
+
 async def get_live_payload(
     session: AsyncSession,
     device_id: str,
@@ -838,6 +876,10 @@ async def get_live_payload(
     )
 
     runtime = decision_runtime(dec_row) if dec_row else {}
+    reserve_pct = runtime.get("effective_soc_min")
+    if reserve_pct is None:
+        reserve_pct = (cfg_row.config_json or {}).get("soc_min", 20) if cfg_row else 20
+    blocked_discharge = await query_blocked_discharge(session, device_id, float(reserve_pct), now)
     mode = sys_status["operating_mode"]
     aux = sys_status["components"]["aux1"].get("detail") or {}
     native = mode == "LIVE" and aux.get("live_delegated_native") is True
@@ -856,6 +898,7 @@ async def get_live_payload(
         "house_meter": {"watts": meter[-1][1], "received_at": meter[-1][0].isoformat()} if meter else None,
         "decision": _decision_to_dict(dec_row),
         "config": cfg_row.config_json if cfg_row else None,
+        "blocked_discharge": blocked_discharge,
         "kpi_today": kpi_today,
         "kpi_yesterday": kpi_yesterday,
         "comparison_yesterday": {
@@ -881,14 +924,90 @@ async def get_live_payload(
     }
 
 
+# Raw samples expire (90 days by default), the hourly rollup does not.
+ROLLUP_AFTER = timedelta(days=31)
+# Averaging single setpoints over longer windows is meaningless and scans millions of rows.
+DECISIONS_MAX_SPAN = timedelta(days=62)
+# Recent hours may not be in the rollup yet: read them from the raw samples.
+ROLLUP_TAIL = timedelta(days=2)
+
+
+async def _needs_rollup(session: AsyncSession, device_id: str, start: datetime, end: datetime) -> bool:
+    """True when the window is long, or starts before the oldest raw sample still stored."""
+    if end - start > ROLLUP_AFTER:
+        return True
+    oldest_raw = (
+        await session.execute(
+            select(TelemetrySample.source_timestamp)
+            .where(TelemetrySample.device_id == device_id)
+            .order_by(TelemetrySample.source_timestamp.asc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if oldest_raw is not None and start >= oldest_raw:
+        return False
+    older = await session.execute(
+        text("SELECT 1 FROM telemetry_1h WHERE device_id = :dev AND bucket >= :s AND bucket < :e LIMIT 1"),
+        {"dev": device_id, "s": start, "e": min(end, oldest_raw - timedelta(hours=1)) if oldest_raw else end},
+    )
+    return older.first() is not None
+
+
+_TEL_RAW_SQL = """
+                    SELECT
+                        time_bucket(:interval, source_timestamp, :tz) AS bucket,
+                        AVG(pv_w) AS pv_w,
+                        AVG(load_w) AS load_w,
+                        AVG(battery_w) AS battery_w,
+                        AVG(grid_w) AS grid_w,
+                        AVG(soc) AS soc,
+                        BOOL_OR(NOT shadow) AS live,
+                        COUNT(*) AS sample_count
+                    FROM telemetry_samples
+                    WHERE device_id = :dev AND source_timestamp >= :s AND source_timestamp <= :e
+                    GROUP BY 1
+"""
+
+_TEL_ROLLUP_SQL = """
+                    SELECT
+                        time_bucket(:interval, h.bucket, :tz) AS bucket,
+                        SUM(pv_w * n) / NULLIF(SUM(n) FILTER (WHERE pv_w IS NOT NULL), 0) AS pv_w,
+                        SUM(load_w * n) / NULLIF(SUM(n) FILTER (WHERE load_w IS NOT NULL), 0) AS load_w,
+                        SUM(battery_w * n) / NULLIF(SUM(n) FILTER (WHERE battery_w IS NOT NULL), 0) AS battery_w,
+                        SUM(grid_w * n) / NULLIF(SUM(n) FILTER (WHERE grid_w IS NOT NULL), 0) AS grid_w,
+                        SUM(soc * n) / NULLIF(SUM(n) FILTER (WHERE soc IS NOT NULL), 0) AS soc,
+                        CAST(NULL AS boolean) AS live,
+                        SUM(n) AS sample_count
+                    FROM (
+                        SELECT bucket, pv_w_avg AS pv_w, load_w_avg AS load_w, battery_w_avg AS battery_w,
+                               grid_w_avg AS grid_w, soc_avg AS soc, sample_count AS n
+                        FROM telemetry_1h
+                        WHERE device_id = :dev AND bucket >= :s AND bucket <= :e AND bucket < :tail
+                        UNION ALL
+                        SELECT time_bucket('1 hour', source_timestamp), AVG(pv_w), AVG(load_w), AVG(battery_w),
+                               AVG(grid_w), AVG(soc), COUNT(*)
+                        FROM telemetry_samples
+                        WHERE device_id = :dev AND source_timestamp >= GREATEST(:s, :tail) AND source_timestamp <= :e
+                        GROUP BY 1
+                    ) h
+                    GROUP BY 1
+"""
+
+
 async def query_history(
     session: AsyncSession,
     device_id: str,
     start: datetime,
     end: datetime,
     bucket: str,
+    *,
+    tz_name: str = "Europe/Rome",
 ) -> dict[str, Any]:
     await refresh_mppt_calibration(session)
+    use_rollup = await _needs_rollup(session, device_id, start, end)
+    if use_rollup and bucket not in ("1h", "1d"):
+        bucket = "1h"
+    with_decisions = end - start <= DECISIONS_MAX_SPAN
     bucket_delta = {
         "1m": timedelta(minutes=1),
         "5m": timedelta(minutes=5),
@@ -900,42 +1019,33 @@ async def query_history(
     rows = (
         await session.execute(
             text(
-                """
+                f"""
                 WITH buckets AS (
                     SELECT generate_series(
-                        time_bucket(:interval, CAST(:s AS timestamptz)),
-                        time_bucket(:interval, CAST(:e AS timestamptz)),
-                        :interval
+                        time_bucket(:interval, CAST(:s AS timestamptz), :tz),
+                        time_bucket(:interval, CAST(:e AS timestamptz), :tz),
+                        :interval,
+                        :tz
                     ) AS bucket
                 ),
                 tel AS (
-                    SELECT
-                        time_bucket(:interval, source_timestamp) AS bucket,
-                        AVG(pv_w) AS pv_w,
-                        AVG(load_w) AS load_w,
-                        AVG(battery_w) AS battery_w,
-                        AVG(grid_w) AS grid_w,
-                        AVG(soc) AS soc,
-                        COUNT(*) AS sample_count
-                    FROM telemetry_samples
-                    WHERE device_id = :dev AND source_timestamp >= :s AND source_timestamp <= :e
-                    GROUP BY 1
+                    {_TEL_ROLLUP_SQL if use_rollup else _TEL_RAW_SQL}
                 ),
                 dec AS (
                     SELECT
-                        time_bucket(:interval, source_timestamp) AS bucket,
+                        time_bucket(:interval, source_timestamp, :tz) AS bucket,
                         AVG(simulated_w) AS simulated_w,
                         AVG(safety_min_w) AS safety_min_w,
                         AVG(safety_max_w) AS safety_max_w,
                         MAX(strategy) AS strategy,
                         MAX(safety_reason) AS safety_reason
                     FROM ems_decisions
-                    WHERE device_id = :dev AND source_timestamp >= :s AND source_timestamp <= :e
+                    WHERE :with_decisions AND device_id = :dev AND source_timestamp >= :s AND source_timestamp <= :e
                     GROUP BY 1
                 ),
                 sem AS (
                     SELECT
-                        time_bucket(:interval, compared_at) AS bucket,
+                        time_bucket(:interval, compared_at, :tz) AS bucket,
                         MAX(sem_decision) AS sem_decision,
                         AVG(sem_target_w) AS sem_target_w
                     FROM sem_comparisons
@@ -949,6 +1059,7 @@ async def query_history(
                     tel.battery_w,
                     tel.grid_w,
                     tel.soc,
+                    tel.live,
                     COALESCE(tel.sample_count, 0) AS sample_count,
                     dec.simulated_w,
                     dec.safety_min_w,
@@ -964,7 +1075,11 @@ async def query_history(
                 ORDER BY b.bucket ASC
                 """
             ),
-            {"interval": bucket_delta, "dev": device_id, "s": start, "e": end},
+            {
+                "interval": bucket_delta, "dev": device_id, "s": start, "e": end, "tz": tz_name,
+                "with_decisions": with_decisions,
+                **({"tail": datetime.now(timezone.utc) - ROLLUP_TAIL} if use_rollup else {}),
+            },
         )
     ).fetchall()
 
@@ -989,6 +1104,7 @@ async def query_history(
                 "safety_reason": r.safety_reason,
                 "sem_decision": r.sem_decision,
                 "sem_target_w": round(float(r.sem_target_w), 1) if r.sem_target_w is not None else None,
+                "operating_mode": None if r.live is None else ("LIVE" if r.live else "SHADOW"),
                 "quality": "valid" if has_data else "missing",
             }
         )
@@ -997,6 +1113,7 @@ async def query_history(
         "start": start.isoformat(),
         "end": end.isoformat(),
         "bucket": bucket,
+        "source": "telemetry_1h" if use_rollup else "telemetry_samples",
         "total_buckets": len(series),
         "missing_buckets": missing_buckets,
         "series": series,
@@ -1170,6 +1287,42 @@ async def query_decisions_and_intervals(
     }
 
 
+async def query_setpoint_churn(
+    session: AsyncSession, device_id: str, start: datetime, end: datetime, delta_threshold_w: float
+) -> float | None:
+    """Setpoint jumps per hour, computed by the database so long reports never load every decision."""
+    ordered = (
+        select(
+            EmsDecision.source_timestamp.label("ts"),
+            EmsDecision.simulated_w.label("w"),
+            func.lag(EmsDecision.simulated_w)
+            .over(order_by=(EmsDecision.source_timestamp, EmsDecision.seq))
+            .label("prev_w"),
+        )
+        .where(
+            EmsDecision.device_id == device_id,
+            EmsDecision.source_timestamp >= start,
+            EmsDecision.source_timestamp <= end,
+            EmsDecision.simulated_w.is_not(None),
+        )
+        .subquery()
+    )
+    row = (
+        await session.execute(
+            select(
+                func.count().label("n"),
+                func.min(ordered.c.ts).label("first"),
+                func.max(ordered.c.ts).label("last"),
+                func.count().filter(func.abs(ordered.c.w - ordered.c.prev_w) > delta_threshold_w).label("jumps"),
+            )
+        )
+    ).one()
+    if row.n < 2:
+        return None
+    span_h = (row.last - row.first).total_seconds() / 3600.0
+    return round(row.jumps / span_h, 2) if span_h > 0 else None
+
+
 async def query_comparison_summary(
     session: AsyncSession,
     device_id: str,
@@ -1178,19 +1331,71 @@ async def query_comparison_summary(
     *,
     watt_threshold: float = 100.0,
 ) -> dict[str, Any]:
-    rows = (
+    in_window = (
+        SemComparison.device_id == device_id,
+        SemComparison.compared_at >= start,
+        SemComparison.compared_at <= end,
+    )
+    comparable = SemComparison.comparable.is_(True)
+    # Concordance is evaluated against the requested threshold, not the one used at ingestion time.
+    concordant = case(
+        (
+            and_(comparable, SemComparison.watt_diff.is_not(None)),
+            and_(
+                SemComparison.strategy_match.is_(True),
+                SemComparison.direction_match.is_not(False),
+                SemComparison.watt_diff <= watt_threshold,
+            ),
+        ),
+        else_=SemComparison.concordant,
+    )
+    divergent = and_(comparable, concordant.is_(False))
+    agg = (
         await session.execute(
-            select(SemComparison)
-            .where(
-                SemComparison.device_id == device_id,
-                SemComparison.compared_at >= start,
-                SemComparison.compared_at <= end,
-            )
-            .order_by(SemComparison.compared_at.asc())
+            select(
+                func.count().label("total"),
+                func.count().filter(comparable).label("comparable"),
+                func.count().filter(and_(comparable, concordant.is_(True))).label("concordant"),
+                func.count().filter(divergent).label("divergent"),
+                func.avg(SemComparison.watt_diff).filter(comparable).label("mean_diff"),
+                func.percentile_disc(0.95)
+                .within_group(SemComparison.watt_diff.asc())
+                .filter(comparable)
+                .label("p95_diff"),
+                func.count()
+                .filter(
+                    divergent,
+                    SemComparison.sem_mapped_strategy == "SELF_USE",
+                    SemComparison.esp_strategy.in_(["CHARGE_FIRST", "TARGET_SOC"]),
+                )
+                .label("false_positives"),
+                func.count()
+                .filter(
+                    divergent,
+                    SemComparison.sem_mapped_strategy == "CHARGE_FIRST",
+                    SemComparison.esp_strategy == "SELF_USE",
+                )
+                .label("missed"),
+            ).where(*in_window)
         )
-    ).scalars().all()
+    ).one()
+    strategy_share = {
+        name or "UNKNOWN": int(count)
+        for name, count in (
+            await session.execute(
+                select(SemComparison.esp_strategy, func.count()).where(*in_window).group_by(SemComparison.esp_strategy)
+            )
+        ).all()
+    }
+    recent = (
+        await session.execute(
+            select(SemComparison, concordant.label("is_concordant"))
+            .where(*in_window)
+            .order_by(SemComparison.compared_at.desc())
+            .limit(500)
+        )
+    ).all()
 
-    # Also count safety interventions and ESP setpoint churn in the same window
     safety_count = int(
         (
             await session.execute(
@@ -1205,51 +1410,8 @@ async def query_comparison_summary(
             )
         ).scalar_one()
     )
-    esp_pts = (
-        await session.execute(
-            select(EmsDecision.source_timestamp, EmsDecision.simulated_w)
-            .where(
-                EmsDecision.device_id == device_id,
-                EmsDecision.source_timestamp >= start,
-                EmsDecision.source_timestamp <= end,
-            )
-            .order_by(EmsDecision.source_timestamp.asc())
-        )
-    ).fetchall()
-    churn = compute_setpoint_churn([(r[0], r[1]) for r in esp_pts], delta_threshold_w=watt_threshold)
+    churn = await query_setpoint_churn(session, device_id, start, end, watt_threshold)
 
-    # Recompute concordance dynamically against requested threshold if non-default
-    pts: list[ComparisonPoint] = []
-    for r in rows:
-        conc = r.concordant
-        if r.comparable and r.watt_diff is not None:
-            conc = bool(r.strategy_match and (r.direction_match is not False) and r.watt_diff <= watt_threshold)
-        pts.append(
-            ComparisonPoint(
-                compared_at=r.compared_at,
-                sem_decision=r.sem_decision,
-                sem_mapped_strategy=r.sem_mapped_strategy,
-                sem_amps=r.sem_amps,
-                sem_target_w=r.sem_target_w,
-                esp_strategy=r.esp_strategy,
-                esp_simulated_w=r.esp_simulated_w,
-                actual_battery_w=r.actual_battery_w,
-                actual_grid_w=r.actual_grid_w,
-                actual_soc=r.actual_soc,
-                comparable=r.comparable,
-                concordant=conc,
-                direction_match=r.direction_match,
-                strategy_match=r.strategy_match,
-                watt_diff=r.watt_diff,
-                reason=r.reason,
-            )
-        )
-
-    agg = summarize_comparisons(
-        pts,
-        safety_interventions=safety_count,
-        setpoint_oscillations_per_hour=churn,
-    )
     return {
         "disclaimer": "Telemetria e analisi delle decisioni del motore autonomo SmartEMS-ESP32.",
         "thresholds": {
@@ -1261,39 +1423,62 @@ async def query_comparison_summary(
             ],
         },
         "kpi": {
-            "total_points": agg.total_points,
-            "comparable_points": agg.comparable_points,
-            "concordant_points": agg.concordant_points,
-            "divergent_points": agg.divergent_points,
-            "concordance_pct": agg.concordance_pct,
-            "mean_watt_diff": agg.mean_watt_diff,
-            "p95_watt_diff": agg.p95_watt_diff,
+            "total_points": agg.total,
+            "comparable_points": agg.comparable,
+            "concordant_points": agg.concordant,
+            "divergent_points": agg.divergent,
+            "concordance_pct": round(agg.concordant / agg.comparable * 100.0, 1) if agg.comparable else None,
+            "mean_watt_diff": round(float(agg.mean_diff), 1) if agg.mean_diff is not None else None,
+            "p95_watt_diff": round(float(agg.p95_diff), 1) if agg.p95_diff is not None else None,
             "false_positives": agg.false_positives,
-            "missed_opportunities": agg.missed_opportunities,
-            "safety_interventions": agg.safety_interventions,
-            "setpoint_oscillations_per_hour": agg.setpoint_oscillations_per_hour,
-            "strategy_share": agg.strategy_share,
+            "missed_opportunities": agg.missed,
+            "safety_interventions": safety_count,
+            "setpoint_oscillations_per_hour": churn,
+            "strategy_share": strategy_share,
         },
         "series": [
             {
-                "timestamp": p.compared_at.isoformat(),
-                "sem_decision": p.sem_decision,
-                "sem_mapped_strategy": p.sem_mapped_strategy,
-                "sem_amps": p.sem_amps,
-                "sem_target_w": p.sem_target_w,
-                "esp_strategy": p.esp_strategy,
-                "esp_simulated_w": p.esp_simulated_w,
-                "actual_battery_w": p.actual_battery_w,
-                "actual_grid_w": p.actual_grid_w,
-                "actual_soc": p.actual_soc,
-                "comparable": p.comparable,
-                "concordant": p.concordant,
-                "watt_diff": p.watt_diff,
-                "reason": p.reason,
+                "timestamp": r.compared_at.isoformat(),
+                "sem_decision": r.sem_decision,
+                "sem_mapped_strategy": r.sem_mapped_strategy,
+                "sem_amps": r.sem_amps,
+                "sem_target_w": r.sem_target_w,
+                "esp_strategy": r.esp_strategy,
+                "esp_simulated_w": r.esp_simulated_w,
+                "actual_battery_w": r.actual_battery_w,
+                "actual_grid_w": r.actual_grid_w,
+                "actual_soc": r.actual_soc,
+                "comparable": r.comparable,
+                "concordant": is_concordant,
+                "watt_diff": r.watt_diff,
+                "reason": r.reason,
             }
-            for p in pts[-500:]
+            for r, is_concordant in reversed(recent)
         ],
     }
+
+
+async def query_operating_mode(
+    session: AsyncSession, device_id: str, start: datetime, end: datetime
+) -> dict[str, Any]:
+    """Operating mode recorded during the window: LIVE, SHADOW, MISTA or None without samples."""
+    row = (
+        await session.execute(
+            select(
+                func.count().label("total"),
+                func.count().filter(TelemetrySample.shadow.is_(False)).label("live"),
+            ).where(
+                TelemetrySample.device_id == device_id,
+                TelemetrySample.source_timestamp >= start,
+                TelemetrySample.source_timestamp <= end,
+            )
+        )
+    ).one()
+    if not row.total:
+        return {"mode": None, "live_pct": None}
+    pct = round(row.live / row.total * 100.0, 1)
+    mode = "LIVE" if row.live == row.total else "SHADOW" if row.live == 0 else "MISTA"
+    return {"mode": mode, "live_pct": pct}
 
 
 async def query_battery_summary(
@@ -1340,12 +1525,47 @@ async def query_battery_summary(
 
     kpi = await query_energy_kpi(session, device_id, start, end, battery_capacity_wh=battery_capacity_wh)
 
-    soc_history = (
-        await session.execute(
+    soc_min, soc_max, soc_avg = agg.soc_min, agg.soc_max, agg.soc_avg
+    span = end - start
+    use_rollup = await _needs_rollup(session, device_id, start, end)
+    if use_rollup:
+        # The rollup holds no voltage or current: those charts stay empty for the expired period.
+        soc_history = (
+            await session.execute(
+                text(
+                    """
+                    SELECT time_bucket(:interval, bucket) AS bucket, AVG(soc_avg) AS soc, AVG(battery_w_avg) AS battery_w,
+                           CAST(NULL AS float) AS battery_v, CAST(NULL AS float) AS battery_a
+                    FROM telemetry_1h
+                    WHERE device_id = :dev AND bucket >= :s AND bucket <= :e
+                    GROUP BY 1
+                    ORDER BY 1 ASC
+                    """
+                ),
+                {"interval": timedelta(hours=6 if span > timedelta(days=60) else 1), "dev": device_id, "s": start, "e": end},
+            )
+        ).fetchall()
+        old = (
+            await session.execute(
+                text(
+                    """
+                    SELECT MIN(soc_min) AS lo, MAX(soc_max) AS hi, SUM(soc_avg * sample_count) / SUM(sample_count) AS mean
+                    FROM telemetry_1h
+                    WHERE device_id = :dev AND bucket >= :s AND bucket <= :e AND soc_avg IS NOT NULL
+                    """
+                ),
+                {"dev": device_id, "s": start, "e": end},
+            )
+        ).one()
+        soc_min = min((v for v in (soc_min, old.lo) if v is not None), default=None)
+        soc_max = max((v for v in (soc_max, old.hi) if v is not None), default=None)
+        soc_avg = old.mean if old.mean is not None else soc_avg
+    else:
+        soc_history = (await session.execute(
             text(
                 """
                 SELECT
-                    time_bucket('5 minutes', source_timestamp) AS bucket,
+                    time_bucket(:interval, source_timestamp) AS bucket,
                     AVG(soc) AS soc,
                     AVG(battery_w) AS battery_w,
                     AVG(battery_v) AS battery_v,
@@ -1356,9 +1576,11 @@ async def query_battery_summary(
                 ORDER BY 1 ASC
                 """
             ),
-            {"dev": device_id, "s": start, "e": end},
-        )
-    ).fetchall()
+            {
+                "interval": timedelta(minutes=5 if span <= timedelta(days=2) else 15 if span <= timedelta(days=8) else 60),
+                "dev": device_id, "s": start, "e": end,
+            },
+        )).fetchall()
 
     sessions = (
         await session.execute(
@@ -1425,12 +1647,12 @@ async def query_battery_summary(
                 "charge_a": cfg_json.get("charge_a", 50),
                 "discharge_a": cfg_json.get("discharge_a", 50),
             },
-            "effective_source": "SHADOW Safety Engine",
+            "effective_source": "ESP32 Safety Engine",
         },
         "stats": {
-            "soc_min": round(float(agg.soc_min), 1) if agg.soc_min is not None else None,
-            "soc_max": round(float(agg.soc_max), 1) if agg.soc_max is not None else None,
-            "soc_avg": round(float(agg.soc_avg), 1) if agg.soc_avg is not None else None,
+            "soc_min": round(float(soc_min), 1) if soc_min is not None else None,
+            "soc_max": round(float(soc_max), 1) if soc_max is not None else None,
+            "soc_avg": round(float(soc_avg), 1) if soc_avg is not None else None,
             "charge_kwh": kpi["battery_charge_kwh"],
             "discharge_kwh": kpi["battery_discharge_kwh"],
             "throughput_kwh": kpi["battery_throughput_kwh"],
@@ -1561,9 +1783,11 @@ async def query_analytics_report(
         ).scalar_one()
     )
 
+    period_mode = await query_operating_mode(session, device_id, start, end)
     return {
         "period": {"start": start.isoformat(), "end": end.isoformat(), "timezone": tz_name},
-        "operating_mode": "SHADOW",
+        "operating_mode": period_mode["mode"],
+        "live_pct": period_mode["live_pct"],
         "energy": kpi,
         "ems": {
             "strategies": [

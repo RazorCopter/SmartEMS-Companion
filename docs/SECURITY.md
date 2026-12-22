@@ -2,10 +2,10 @@
 
 ## Misure implementate
 
-1. **Sola lettura verso impianto**: nessuna credenziale Modbus/LIVE è presente nel Companion; il client REST ESP32 implementa esclusivamente richieste `GET`.
+1. **Comandi solo tramite ESP32**: il Companion non accede mai a Modbus. Il collector esegue solo richieste `GET`. L'API può cambiare policy, modalità e AUX1 attraverso l'ESP32, solo con ruolo admin e token CSRF. Dal firmware 5.4.0 questi comandi richiedono `ESP32_PASSWORD`.
 2. **Autenticazione locale**: password hashate con `scrypt` + salt casuale a 16 byte e confronto a tempo costante (`hmac.compare_digest`).
 3. **Sessioni e CSRF**: cookie `HttpOnly` firmato `HMAC-SHA256`, `SameSite=Lax`, protezione CSRF su tutte le mutazioni Admin (`X-CSRF-Token`).
-4. **Rate limiting**: limite di 10 tentativi di login/minuto per IP su `POST /api/v1/auth/login`.
+4. **Rate limiting**: dopo 10 login falliti in un minuto dallo stesso IP, `POST /api/v1/auth/login` risponde 429. I login riusciti non contano. L'IP è quello visto da nginx, che riscrive `X-Forwarded-For`.
 5. **Redazione segreti**: nessuna password o token viene esposto dalle API (`/api/v1/settings` restituisce solo `*_configured: true/false`); `SecretRedactingFilter` maschera eventuali chiavi sensibili nei log.
 6. **Ruoli**: `viewer` (consultazione ed esportazione) e `admin` (impostazioni Companion). Nessun ruolo può abilitare LIVE sull'ESP32.
 

@@ -161,6 +161,8 @@
 /* Reactor dial */
 .dx-dial { width: 100%; max-width: 860px; margin: 0 auto; }
 .dx-dial svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
+.dx-dial-stage { position: relative; }
+.dx-panel-actions { display: flex; align-items: center; gap: 8px; }
 .dx-dial text { text-anchor: middle; }
 .dx-dial-num, .dx-dial-hour { font-family: var(--font-tech); font-weight: 600; }
 .dx-dial-hour { fill: var(--text-secondary); font-weight: 500; }
@@ -175,6 +177,32 @@
 .dx-spin-rev { animation-duration: 64s; animation-direction: reverse; }
 @keyframes dx-flow { to { stroke-dashoffset: -40; } }
 @keyframes dx-spin { to { transform: rotate(360deg); } }
+
+/* Reactor dial, the day in motion. The sweep is an HTML layer: it turns without repainting the drawing. */
+.dx-sweep {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  pointer-events: none;
+  background: conic-gradient(from 0deg, transparent 0 84%, color-mix(in srgb, var(--accent-teal) 4%, transparent) 90%, color-mix(in srgb, var(--accent-teal) 22%, transparent) 99.7%, color-mix(in srgb, var(--accent-teal) 75%, transparent) 99.8% 100%);
+  -webkit-mask: radial-gradient(closest-side, transparent 57.5%, #000 58%);
+  mask: radial-gradient(closest-side, transparent 57.5%, #000 58%);
+  will-change: transform;
+  animation: dx-spin 14s linear infinite;
+}
+.dx-day-reveal { stroke-dasharray: 1 1; animation: dx-day-reveal 1.9s cubic-bezier(.45, 0, .2, 1); }
+.dx-day-head { transform-origin: 460px 460px; opacity: 0; animation: dx-day-head 1.9s cubic-bezier(.45, 0, .2, 1), dx-day-head-fade 1.9s linear; }
+.dx-comet path { stroke-dashoffset: 8; animation: dx-comet 6s cubic-bezier(.4, 0, .7, 1) infinite; }
+.dx-ping { fill: none; stroke: currentColor; stroke-width: 2; opacity: 0; animation: dx-ping 1.8s ease-out; }
+.dx-plan-march { animation: dx-plan-march 1.8s linear infinite; }
+@keyframes dx-day-reveal { from { stroke-dashoffset: 1; } to { stroke-dashoffset: var(--dx-rest); } }
+@keyframes dx-day-head { from { transform: rotate(0deg); } to { transform: rotate(var(--dx-now)); } }
+@keyframes dx-day-head-fade { from, 80% { opacity: 1; } to { opacity: 0; } }
+@keyframes dx-comet { from { stroke-dashoffset: 8; } 75%, to { stroke-dashoffset: -101; } }
+@keyframes dx-ping { from { opacity: .95; transform: scale(1); } to { opacity: 0; transform: scale(4.2); } }
+@keyframes dx-plan-march { to { stroke-dashoffset: -18; } }
 
 /* Single-line diagram */
 .dx-schematic { min-width: 0; }
@@ -205,10 +233,12 @@
 
 /* Old data: dimmed and still */
 .dx-stale :is(.dx-readout, .dx-cell dd, .dx-meta), .dx-dial.dx-stale svg, .dx-schematic.dx-stale .dx-sheet > svg { opacity: .55; }
-.dx-stale :is(.dx-flow, .dx-spin) { animation: none; }
-:root[data-motion="reduced"] :is(.dx-flow, .dx-data, .dx-spin) { animation: none; }
+.dx-stale :is(.dx-flow, .dx-spin, .dx-plan-march) { animation: none; }
+:root[data-motion="reduced"] :is(.dx-flow, .dx-data, .dx-spin, .dx-plan-march, .dx-day-reveal, .dx-day-head) { animation: none; }
+:root[data-motion="reduced"] :is(.dx-sweep, .dx-comet, .dx-ping, .dx-dial g.flow-motion) { display: none; }
 @media (prefers-reduced-motion: reduce) {
-  .dx-flow, .dx-data, .dx-spin { animation: none; }
+  .dx-flow, .dx-data, .dx-spin, .dx-plan-march, .dx-day-reveal, .dx-day-head { animation: none; }
+  .dx-sweep, .dx-comet, .dx-ping, .dx-dial g.flow-motion { display: none; }
 }
 
 @media (max-width: 768px) {

@@ -10,6 +10,11 @@
 | CMP-06 | Local prototype runs over plain HTTP inside LAN (`COMPANION_COOKIE_SECURE=false` in `.env.example`). | Medium | Session cookies travel over HTTP if not fronted by a TLS reverse proxy. | Enable TLS termination at reverse proxy and set `COMPANION_COOKIE_SECURE=true` + Entra ID / OIDC before exposing outside trusted LAN. | Hardening / Prod |
 | CMP-07 | Multi-theme fonts rely on system sans fallbacks (`Inter`, `IBM Plex Sans`, `Segoe UI`) rather than self-hosted WOFF2 files. | Low | Rendering keeps zero external CDN calls and fast LAN load (< 2s), with minor glyph metric variance across OS platforms. | Keep fast system/local font stack by default; optionally bundle self-hosted `Inter`/`IBM Plex Sans` WOFF2 subsets later. | M8.2 Polish |
 
+## Added in 2.3.1
+
+- `Reattore`: "Flussi e giornata" has the motion of the standard power flow (particles, orbits, source auras, energy pulse with replay) plus the day drawn from midnight, a sweep, a comet on the SOC trace, and live markers that ping at each reading. Shared pieces are in `components/emerald/flowMotion.tsx`.
+- With reduced motion, the aura behind a node is round instead of square.
+
 ## Added in 2.3.0
 
 - Dashboard themes: `Attuale` (default), `Reattore` and `Unifilare`, picked from the dashboard header and stored per user in `dashboard_theme`.

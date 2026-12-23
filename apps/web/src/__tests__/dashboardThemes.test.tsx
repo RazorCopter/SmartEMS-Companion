@@ -2,6 +2,9 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DashboardThemeSwitcher } from "../components/dashboards/DashboardThemeSwitcher";
 import { fmtValue, withUnit } from "../components/dashboards/instruments";
+import { buildFlowPaint } from "../components/emerald/flowMotion";
+import type { TelemetryLive } from "../components/PowerFlow";
+import { buildEnergyFlowModel } from "../components/shared/energyFlowModel";
 import { buildDayProfile, daySegments, niceStep, strategyBands } from "../lib/dayProfile";
 import { getChartPalette } from "../theme/themeRegistry";
 import { sanitizePreferences } from "../theme/themeStorage";
@@ -46,6 +49,27 @@ describe("dashboard theme preference", () => {
     fireEvent.click(screen.getByRole("button", { name: "Unifilare" }));
     expect(updatePreferences).toHaveBeenCalledWith({ dashboard_theme: "schematic" });
     expect(screen.getAllByRole("button")).toHaveLength(3);
+  });
+});
+
+describe("flow paint", () => {
+  const paint = (t: object) => buildFlowPaint(buildEnergyFlowModel({ quality: {}, ...t } as unknown as TelemetryLive, 20), 20);
+
+  it("colors each branch by where the energy comes from", () => {
+    const mixed = paint({ pv_w: 600, load_w: 1900, battery_w: -700, grid_w: 600 });
+    expect(mixed.home.sources.map((s) => s.id)).toEqual(["pv", "batt", "grid"]);
+    expect(mixed.home.multi).toBe(true);
+    expect(mixed.battery.color).toBe("var(--battery-color)");
+    expect(mixed.grid.color).toBe("var(--grid-color)");
+
+    const exporting = paint({ pv_w: 2900, load_w: 500, battery_w: 900, grid_w: -1500 });
+    expect(exporting.grid.color).toBe("var(--pv-color)");
+    expect(exporting.battery.color).toBe("var(--pv-color)");
+  });
+
+  it("has no source when data is old", () => {
+    const old = paint({ pv_w: 2900, load_w: 500, battery_w: 900, grid_w: -1500, stale: true });
+    expect([old.home, old.grid, old.battery].flatMap((p) => p.sources)).toEqual([]);
   });
 });
 

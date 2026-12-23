@@ -1,9 +1,10 @@
-import { useMemo, useState, type PointerEvent } from "react";
+import { useMemo, useState, type CSSProperties, type PointerEvent } from "react";
 import { BatteryMedium, Home, Sun, UtilityPole, type LucideIcon } from "lucide-react";
 import { dayPeak, daySegments, niceStep, strategyBands, type DayPoint } from "../../lib/dayProfile";
 import { strategyLabel } from "../../lib/format";
 import type { TodayPlan } from "../../lib/plantStatus";
 import { AforeInverterGlyph } from "../emerald/AforeInverterGlyph";
+import { JarvisCoreBackdrop, NodeSourceAura, PulseRing, RadialFlowTrack, buildFlowPaint, flowIntensity } from "../emerald/flowMotion";
 import type { TelemetryLive } from "../PowerFlow";
 import type { DerivedEnergyFlow } from "../shared/energyFlowModel";
 import { BUCKET_HOURS, ND, STRATEGY_COLOR, fmtValue, useElementWidth, withUnit } from "./instruments";
@@ -14,6 +15,9 @@ const OUTWARD = 74;
 const INWARD = 34;
 const NODE = 185;
 const BARS_PER_HOUR = 6;
+const GLOW = "dx-particle-glow";
+/** Below this a reading counts as zero, for the drawing and for the colors of the sources. */
+export const FLOW_DEADBAND_W = 20;
 
 function polar(r: number, hour: number): [number, number] {
   const a = ((hour / 24) * 360 - 90) * (Math.PI / 180);
@@ -59,23 +63,6 @@ function split(w: number | null, signed = false): [string, string] {
   return Math.abs(w) >= 1000 ? [fmtValue(w / 1000, 2, signed), "kW"] : [fmtValue(w, 0, signed), "W"];
 }
 
-interface FlowProps {
-  d: string;
-  active: boolean;
-  reverse?: boolean;
-  color: string;
-}
-
-function Flow({ d, active, reverse, color }: FlowProps) {
-  if (!active) return <path d={d} className="dx-wire-idle" />;
-  return (
-    <>
-      <path d={d} fill="none" stroke={color} strokeOpacity=".25" strokeWidth="9" />
-      <path d={d} fill="none" stroke={color} strokeWidth="3.5" className={reverse ? "dx-flow dx-flow-rev" : "dx-flow"} />
-    </>
-  );
-}
-
 function Node({
   x,
   y,
@@ -115,13 +102,20 @@ interface Props {
   nowHour: number;
   plan: TodayPlan | null;
   reservePct: number | null;
+  /** Changes to play the whole sequence again: the day drawn from midnight, then the pulse through the plant. */
+  replay: number;
+  /** False with old data, a fault or nothing moving: then nothing travels along the wires. */
+  live: boolean;
+  /** Time of the last reading: each new one sends a ping from the hand. */
+  readingAt: string;
 }
 
 /** Live flows around the inverter, inside a 24 h dial of what today has looked like so far. */
-export function ReactorDial({ telemetry, flow, points, nowHour, plan, reservePct }: Props) {
+export function ReactorDial({ telemetry, flow, points, nowHour, plan, reservePct, replay, live, readingAt }: Props) {
   const [ref, width] = useElementWidth<HTMLDivElement>(900);
   const compact = width < 560;
   const [cursor, setCursor] = useState<number | null>(null);
+  const [drawnReplay, setDrawnReplay] = useState<number | null>(null);
 
   const day = useMemo(() => {
     const pv = bars(points, "pv").filter((b) => b.value > 10);
@@ -161,109 +155,236 @@ export function ReactorDial({ telemetry, flow, points, nowHour, plan, reservePct
   const { pv, load, grid, batt, soc } = flow;
   const batteryRing = 2 * Math.PI * 50;
   const deadline = plan ? plan.deadlineMinute / 60 : null;
-  // Color of the energy on the way: what the house or the battery is living on right now.
-  const homeSource =
-    flow.gridImport && (grid ?? 0) > Math.max(pv ?? 0, -(batt ?? 0)) ? "var(--grid-color)" : flow.battDischarge && -(batt ?? 0) > (pv ?? 0) ? "var(--battery-color)" : "var(--pv-color)";
-  const chargeSource = flow.pvActive && (pv ?? 0) >= (grid ?? 0) ? "var(--pv-color)" : "var(--grid-color)";
+  const paint = buildFlowPaint(flow, FLOW_DEADBAND_W);
+  // Wires are drawn in their own units, larger on a phone so that the particles stay visible.
+  const zoom = compact ? 2 : 1.35;
+  const hubEdge = 88 / zoom;
+  const far = 141 / zoom;
+  const batteryFar = 135 / zoom;
+  const drawing = points.length > 0 && drawnReplay !== replay;
+  const nowTurn = { "--dx-now": `${(nowHour / 24) * 360}deg`, "--dx-rest": 1 - nowHour / 24 } as CSSProperties;
+  const track = { pulse: live ? replay : null, glowFilterId: GLOW, deadband: FLOW_DEADBAND_W };
+  const markers = [
+    { key: "soc", r: soc != null ? socRadius(soc) : null, color: "var(--battery-color)", size: 6, title: `SOC adesso ${withUnit(soc, "%")}` },
+    { key: "pv", r: flow.pvActive && pv != null ? BASE + 2 + Math.min(OUTWARD, pv * day.perWatt) : null, color: "var(--pv-color)", size: 5, title: `Sole adesso ${withUnit(pv, "W")}` },
+    { key: "load", r: flow.loadActive && load != null ? BASE - 3 - Math.min(INWARD, load * day.perWatt) : null, color: "var(--home-color)", size: 5, title: `Casa adesso ${withUnit(load, "W")}` },
+  ];
   const stateColor = flow.isStale || !telemetry ? "var(--missing-grey)" : telemetry.fault ? "var(--fault-red)" : "var(--battery-color)";
 
   return (
     <div ref={ref} className={`dx-dial ${flow.isStale ? "dx-stale" : ""}`}>
-      <svg
-        viewBox={compact ? "-12 -12 944 944" : "0 0 920 920"}
-        role="img"
-        aria-label={`Flussi adesso: fotovoltaico ${withUnit(pv, "W")}, casa ${withUnit(load, "W")}, batteria ${withUnit(batt, "W")} al ${withUnit(soc, "%")}, rete ${withUnit(grid, "W")}. Attorno, le 24 ore di oggi: i valori sono anche nella pagina Storico.`}
-        onPointerMove={onMove}
-        onPointerDown={onMove}
-        onPointerLeave={() => setCursor(null)}
-      >
-        {/* 24 h bezel */}
-        {Array.from({ length: 144 }, (_, i) => {
-          const major = i % 6 === 0;
-          return <path key={i} d={ray(413, major ? 423 : 418, i / 6)} stroke="var(--accent-teal)" strokeOpacity={major ? 0.7 : 0.28} strokeWidth={major ? 1.6 : 1} />;
-        })}
-        {Array.from({ length: 8 }, (_, i) => {
-          const [x, y] = polar(compact ? 444 : 440, i * 3);
-          return (
-            <text key={i} x={x} y={y + (compact ? 10 : 5)} className="dx-dial-hour" fontSize={compact ? 30 : 14}>
-              {String(i * 3).padStart(2, "0")}
-            </text>
-          );
-        })}
+      <div className="dx-dial-stage">
+        <svg
+          viewBox={compact ? "-12 -12 944 944" : "0 0 920 920"}
+          role="img"
+          aria-label={`Flussi adesso: fotovoltaico ${withUnit(pv, "W")}, casa ${withUnit(load, "W")}, batteria ${withUnit(batt, "W")} al ${withUnit(soc, "%")}, rete ${withUnit(grid, "W")}. Attorno, le 24 ore di oggi: i valori sono anche nella pagina Storico.`}
+          onPointerMove={onMove}
+          onPointerDown={onMove}
+          onPointerLeave={() => setCursor(null)}
+        >
+          <defs>
+            <radialGradient id="dx-center-glow">
+              <stop offset="0%" stopColor="var(--accent-teal)" stopOpacity=".2" />
+              <stop offset="55%" stopColor="var(--accent-teal)" stopOpacity=".07" />
+              <stop offset="100%" stopColor="var(--accent-teal)" stopOpacity="0" />
+            </radialGradient>
+            <filter id={GLOW} x="-80%" y="-80%" width="260%" height="260%">
+              <feGaussianBlur stdDeviation="2.6" result="blur" />
+              <feMerge>
+                <feMergeNode in="blur" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+            {[
+              { id: "dx-home-grad", stops: paint.home.stops, x1: hubEdge, y1: 0, x2: far, y2: 0 },
+              { id: "dx-grid-grad", stops: paint.grid.stops, x1: -hubEdge, y1: 0, x2: -far, y2: 0 },
+              { id: "dx-battery-grad", stops: paint.battery.stops, x1: 0, y1: hubEdge, x2: 0, y2: batteryFar },
+            ].map(({ id, stops, ...line }) => (
+              <linearGradient key={id} id={id} gradientUnits="userSpaceOnUse" {...line}>
+                {stops.map((stop, i) => <stop key={i} offset={stop.offset} stopColor={stop.color} />)}
+              </linearGradient>
+            ))}
+            {drawing && (
+              <mask id="dx-day-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="920" height="920">
+                <path
+                  key={replay}
+                  d={arc(322, 0, 24)}
+                  pathLength={1}
+                  fill="none"
+                  stroke="white"
+                  strokeWidth="184"
+                  className="dx-day-reveal"
+                  style={nowTurn}
+                  onAnimationEnd={() => setDrawnReplay(replay)}
+                />
+              </mask>
+            )}
+          </defs>
 
-        {/* Strategy ring */}
-        {day.bands.map((b) => (
-          <path key={b.from} d={arc(406, b.from, b.to)} fill="none" stroke={STRATEGY_COLOR[b.strategy] ?? "var(--missing-grey)"} strokeWidth="6">
-            <title>{`${strategyLabel(b.strategy)} dalle ${hourLabel(b.from)} alle ${hourLabel(Math.min(b.to, nowHour))}`}</title>
-          </path>
-        ))}
-        {plan?.active && deadline != null && (
-          <path d={arc(406, nowHour, deadline)} fill="none" stroke="var(--home-color)" strokeOpacity=".5" strokeWidth="6" strokeDasharray="4 5" />
-        )}
+          {/* 24 h bezel */}
+          {Array.from({ length: 144 }, (_, i) => {
+            const major = i % 6 === 0;
+            return <path key={i} d={ray(413, major ? 423 : 418, i / 6)} stroke="var(--accent-teal)" strokeOpacity={major ? 0.7 : 0.28} strokeWidth={major ? 1.6 : 1} />;
+          })}
+          {Array.from({ length: 8 }, (_, i) => {
+            const [x, y] = polar(compact ? 444 : 440, i * 3);
+            return (
+              <text key={i} x={x} y={y + (compact ? 10 : 5)} className="dx-dial-hour" fontSize={compact ? 30 : 14}>
+                {String(i * 3).padStart(2, "0")}
+              </text>
+            );
+          })}
 
-        {/* Power bars: PV outward, house inward, same scale */}
-        <path d={arc(BASE + 38, nowHour, 24)} fill="none" stroke="var(--accent-teal)" strokeOpacity=".05" strokeWidth="74" />
-        <circle cx={C} cy={C} r={BASE} fill="none" stroke="var(--accent-teal)" strokeOpacity=".45" />
-        {Array.from({ length: Math.floor(OUTWARD / (day.step * day.perWatt)) }, (_, i) => (
-          <circle key={i} cx={C} cy={C} r={BASE + 2 + (i + 1) * day.step * day.perWatt} fill="none" stroke="var(--accent-teal)" strokeOpacity=".16" />
-        ))}
-        <path d={day.pv} stroke="var(--pv-color)" strokeWidth="7.5" />
-        <path d={day.load} stroke="var(--home-color)" strokeWidth="6.5" />
+          <g mask={drawing ? "url(#dx-day-mask)" : undefined}>
+          {/* Strategy ring */}
+          {day.bands.map((b) => (
+            <path key={b.from} d={arc(406, b.from, b.to)} fill="none" stroke={STRATEGY_COLOR[b.strategy] ?? "var(--missing-grey)"} strokeWidth="6">
+              <title>{`${strategyLabel(b.strategy)} dalle ${hourLabel(b.from)} alle ${hourLabel(Math.min(b.to, nowHour))}`}</title>
+            </path>
+          ))}
+          </g>
+          {plan?.active && deadline != null && (
+            <path d={arc(406, nowHour, deadline)} fill="none" stroke="var(--home-color)" strokeOpacity=".5" strokeWidth="6" strokeDasharray="4 5" className="dx-plan-march" />
+          )}
 
-        {/* State of charge */}
-        <circle cx={C} cy={C} r={socRadius(0)} fill="none" stroke="var(--battery-color)" strokeOpacity=".22" />
-        <circle cx={C} cy={C} r={socRadius(100)} fill="none" stroke="var(--battery-color)" strokeOpacity=".28" strokeDasharray="2 6" />
-        {reservePct != null && (
-          <circle cx={C} cy={C} r={socRadius(reservePct)} fill="none" stroke="var(--safety-amber)" strokeOpacity=".55" strokeDasharray="3 6" />
-        )}
-        <path d={day.soc} fill="none" stroke="var(--battery-color)" strokeWidth="3" />
-        {soc != null && <circle cx={polar(socRadius(soc), nowHour)[0]} cy={polar(socRadius(soc), nowHour)[1]} r="6" fill="var(--battery-color)" />}
+          {/* Power bars: PV outward, house inward, same scale */}
+          <path d={arc(BASE + 38, nowHour, 24)} fill="none" stroke="var(--accent-teal)" strokeOpacity=".05" strokeWidth="74" />
+          <circle cx={C} cy={C} r={BASE} fill="none" stroke="var(--accent-teal)" strokeOpacity=".45" />
+          {Array.from({ length: Math.floor(OUTWARD / (day.step * day.perWatt)) }, (_, i) => (
+            <circle key={i} cx={C} cy={C} r={BASE + 2 + (i + 1) * day.step * day.perWatt} fill="none" stroke="var(--accent-teal)" strokeOpacity=".16" />
+          ))}
+          <g mask={drawing ? "url(#dx-day-mask)" : undefined}>
+            <path d={day.pv} stroke="var(--pv-color)" strokeWidth="7.5" />
+            <path d={day.load} stroke="var(--home-color)" strokeWidth="6.5" />
+          </g>
 
-        {/* Hands */}
-        <path d={ray(230, 425, nowHour)} stroke="var(--text-primary)" strokeWidth="2" />
-        {deadline != null && <path d={ray(BASE, 425, deadline)} stroke="var(--safety-amber)" strokeWidth="2.5" strokeDasharray="4 4" />}
-        {near && <path d={ray(230, 425, near.hour + BUCKET_HOURS / 2)} stroke="var(--accent-teal)" strokeWidth="2" />}
+          {/* State of charge */}
+          <circle cx={C} cy={C} r={socRadius(0)} fill="none" stroke="var(--battery-color)" strokeOpacity=".22" />
+          <circle cx={C} cy={C} r={socRadius(100)} fill="none" stroke="var(--battery-color)" strokeOpacity=".28" strokeDasharray="2 6" />
+          {reservePct != null && (
+            <circle cx={C} cy={C} r={socRadius(reservePct)} fill="none" stroke="var(--safety-amber)" strokeOpacity=".55" strokeDasharray="3 6" />
+          )}
+          <path d={day.soc} fill="none" stroke="var(--battery-color)" strokeWidth="3" mask={drawing ? "url(#dx-day-mask)" : undefined} />
+          {live && flow.battActive && !drawing && day.soc && (
+            <g className="dx-comet" fill="none" strokeLinecap="round" pointerEvents="none" aria-hidden="true">
+              <path d={day.soc} pathLength={100} stroke="var(--battery-color)" strokeOpacity=".35" strokeWidth="11" strokeDasharray="7 193" />
+              <path d={day.soc} pathLength={100} stroke="white" strokeWidth="2.5" strokeDasharray="5 195" />
+            </g>
+          )}
 
-        {/* Core */}
-        <g className="dx-spin">
-          <circle cx={C} cy={C} r="104" fill="none" stroke="var(--accent-teal)" strokeWidth="3" strokeDasharray="70 26 18 26 120 40" />
-        </g>
-        <g className="dx-spin dx-spin-rev">
-          <circle cx={C} cy={C} r="116" fill="none" stroke="var(--battery-color)" strokeOpacity=".6" strokeWidth="1.5" strokeDasharray="3 9" />
-          <circle cx={C} cy={C} r="126" fill="none" stroke="var(--accent-teal)" strokeOpacity=".45" strokeWidth="2" strokeDasharray="90 60 30 80" />
-        </g>
-        <Flow d={`M${C} ${C - 141}V${C - 88}`} active={flow.pvActive} color="var(--pv-color)" />
-        <Flow d={`M${C + 88} ${C}H${C + 141}`} active={flow.loadActive} color={homeSource} />
-        <Flow d={`M${C} ${C + 88}V${C + 135}`} active={flow.battActive} reverse={flow.battDischarge} color={flow.battDischarge ? "var(--battery-color)" : chargeSource} />
-        <Flow d={`M${C - 141} ${C}H${C - 88}`} active={flow.gridActive} reverse={flow.gridExport} color="var(--grid-color)" />
-        <circle cx={C} cy={C} r="88" fill="var(--bg-canvas)" stroke="var(--accent-teal)" strokeWidth="2.5" />
-        {compact ? (
-          <AforeInverterGlyph x={C - 48} y={C - 54} scale={2} statusColor={stateColor} />
-        ) : (
-          <>
-            <AforeInverterGlyph x={C - 34} y={C - 66} scale={1.42} statusColor={stateColor} />
-            <text x={C} y={C + 35} className="dx-dial-num" fontSize="17" fill="var(--text-primary)">{withUnit(telemetry?.temp_c, "°C", 1)}</text>
-            <text x={C} y={C + 57} className="dx-dial-state" fontSize="14" fill={stateColor}>{flow.invStatusLabel}</text>
-          </>
-        )}
-        <Node x={C} y={C - NODE} icon={Sun} color="var(--pv-color)" value={split(pv)} compact={compact} />
-        <Node x={C + NODE} y={C} icon={Home} color="var(--home-color)" value={split(load)} compact={compact} />
-        <Node x={C - NODE} y={C} icon={UtilityPole} color="var(--grid-color)" value={split(grid, true)} compact={compact} />
-        <circle cx={C} cy={C + NODE} r="50" fill="none" stroke="var(--bg-elevated)" strokeWidth="5" />
-        {soc != null && (
-          <circle
-            cx={C}
-            cy={C + NODE}
-            r="50"
-            fill="none"
-            stroke="var(--battery-color)"
-            strokeWidth="5"
-            strokeDasharray={`${((batteryRing * soc) / 100).toFixed(1)} ${batteryRing.toFixed(1)}`}
-            transform={`rotate(-90 ${C} ${C + NODE})`}
-          />
-        )}
-        <Node x={C} y={C + NODE} icon={BatteryMedium} color="var(--battery-color)" value={split(batt, true)} note={soc != null ? `${Math.round(soc)}%` : undefined} compact={compact} />
-      </svg>
+          {/* Hands */}
+          <path d={ray(230, 425, nowHour)} stroke="var(--text-primary)" strokeWidth="2" />
+          {deadline != null && <path d={ray(BASE, 425, deadline)} stroke="var(--safety-amber)" strokeWidth="2.5" strokeDasharray="4 4" />}
+          {markers.map((m) => {
+            if (m.r == null) return null;
+            const [x, y] = polar(m.r, nowHour);
+            return (
+              <g key={m.key} transform={`translate(${x.toFixed(1)} ${y.toFixed(1)})`} color={m.color}>
+                <title>{m.title}</title>
+                {live && <circle key={readingAt} r={m.size} className="dx-ping" />}
+                <circle r={m.size} fill="currentColor" stroke="var(--bg-canvas)" strokeWidth="1.5" />
+              </g>
+            );
+          })}
+          {drawing && (
+            <g key={replay} className="dx-day-head" style={nowTurn} aria-hidden="true">
+              <path d={ray(230, 414, 0)} stroke="var(--accent-teal)" strokeOpacity=".3" strokeWidth="14" />
+              <path d={ray(230, 414, 0)} stroke="white" strokeWidth="2.5" />
+            </g>
+          )}
+          {near && <path d={ray(230, 425, near.hour + BUCKET_HOURS / 2)} stroke="var(--accent-teal)" strokeWidth="2" />}
+
+          {/* Core */}
+          {!flow.isStale && telemetry && (
+            <JarvisCoreBackdrop cx={C} cy={C} scale={1.5} intensity={flowIntensity(flow)} pvActive={flow.pvActive} glowFilterId={GLOW} auraGradId="dx-center-glow" />
+          )}
+          <g className="dx-spin">
+            <circle cx={C} cy={C} r="104" fill="none" stroke="var(--accent-teal)" strokeWidth="3" strokeDasharray="70 26 18 26 120 40" />
+          </g>
+          <g className="dx-spin dx-spin-rev">
+            <circle cx={C} cy={C} r="116" fill="none" stroke="var(--battery-color)" strokeOpacity=".6" strokeWidth="1.5" strokeDasharray="3 9" />
+            <circle cx={C} cy={C} r="126" fill="none" stroke="var(--accent-teal)" strokeOpacity=".45" strokeWidth="2" strokeDasharray="90 60 30 80" />
+          </g>
+          <g transform={`translate(${C} ${C}) scale(${zoom})`}>
+            <RadialFlowTrack id="dx-pv" path={`M0 ${-far}V${-hubEdge}`} incoming active={flow.pvActive} color={flow.pvColor} watts={pv} {...track} />
+            <RadialFlowTrack
+              id="dx-grid"
+              path={`M${-far} 0H${-hubEdge}`}
+              incoming={flow.gridImport}
+              active={flow.gridActive}
+              reverse={flow.gridExport}
+              color={paint.grid.color}
+              gradientId={paint.grid.multi ? "dx-grid-grad" : undefined}
+              particleColors={paint.grid.particles}
+              watts={grid}
+              {...track}
+            />
+            <RadialFlowTrack
+              id="dx-home"
+              path={`M${hubEdge} 0H${far}`}
+              incoming={false}
+              active={flow.loadActive}
+              color={paint.home.color}
+              gradientId={paint.home.multi ? "dx-home-grad" : undefined}
+              particleColors={paint.home.particles}
+              watts={load}
+              {...track}
+            />
+            <RadialFlowTrack
+              id="dx-battery"
+              path={`M0 ${hubEdge}V${batteryFar}`}
+              incoming={flow.battDischarge}
+              active={flow.battActive}
+              reverse={flow.battDischarge}
+              color={paint.battery.color}
+              gradientId={paint.battery.multi ? "dx-battery-grad" : undefined}
+              particleColors={paint.battery.particles}
+              watts={batt}
+              {...track}
+            />
+          </g>
+          {live && (
+            <g key={replay} aria-hidden="true">
+              {flow.pvActive && <PulseRing x={C} y={C - NODE} radius={44} color={flow.pvColor} phase="source" />}
+              {flow.gridActive && <PulseRing x={C - NODE} y={C} radius={44} color={paint.grid.color} phase={flow.gridImport ? "source" : "sink"} />}
+              {flow.loadActive && <PulseRing x={C + NODE} y={C} radius={44} color={paint.home.color} phase="sink" />}
+              {flow.battActive && <PulseRing x={C} y={C + NODE} radius={50} color={paint.battery.color} phase={flow.battDischarge ? "source" : "sink"} />}
+              <PulseRing x={C} y={C} radius={88} color="var(--accent-teal)" phase="hub" />
+            </g>
+          )}
+          <NodeSourceAura cx={C + NODE} cy={C} r={44} sources={paint.home.sources} active={flow.loadActive} />
+          <NodeSourceAura cx={C - NODE} cy={C} r={44} sources={paint.grid.sources} active={flow.gridExport} />
+          <NodeSourceAura cx={C} cy={C + NODE} r={50} sources={paint.battery.sources} active={flow.battCharge} />
+          <circle cx={C} cy={C} r="88" fill="var(--bg-canvas)" stroke="var(--accent-teal)" strokeWidth="2.5" />
+          {compact ? (
+            <AforeInverterGlyph x={C - 48} y={C - 54} scale={2} statusColor={stateColor} />
+          ) : (
+            <>
+              <AforeInverterGlyph x={C - 34} y={C - 66} scale={1.42} statusColor={stateColor} />
+              <text x={C} y={C + 35} className="dx-dial-num" fontSize="17" fill="var(--text-primary)">{withUnit(telemetry?.temp_c, "°C", 1)}</text>
+              <text x={C} y={C + 57} className="dx-dial-state" fontSize="14" fill={stateColor}>{flow.invStatusLabel}</text>
+            </>
+          )}
+          <Node x={C} y={C - NODE} icon={Sun} color="var(--pv-color)" value={split(pv)} compact={compact} />
+          <Node x={C + NODE} y={C} icon={Home} color="var(--home-color)" value={split(load)} compact={compact} />
+          <Node x={C - NODE} y={C} icon={UtilityPole} color="var(--grid-color)" value={split(grid, true)} compact={compact} />
+          <circle cx={C} cy={C + NODE} r="50" fill="none" stroke="var(--bg-elevated)" strokeWidth="5" />
+          {soc != null && (
+            <circle
+              cx={C}
+              cy={C + NODE}
+              r="50"
+              fill="none"
+              stroke="var(--battery-color)"
+              strokeWidth="5"
+              strokeDasharray={`${((batteryRing * soc) / 100).toFixed(1)} ${batteryRing.toFixed(1)}`}
+              transform={`rotate(-90 ${C} ${C + NODE})`}
+            />
+          )}
+          <Node x={C} y={C + NODE} icon={BatteryMedium} color="var(--battery-color)" value={split(batt, true)} note={soc != null ? `${Math.round(soc)}%` : undefined} compact={compact} />
+        </svg>
+        {live && <div className="dx-sweep" style={{ width: compact ? "86.9%" : "89.1%" }} aria-hidden="true" />}
+      </div>
       <p className="dx-dial-readout mono">
         {near ? (
           <>

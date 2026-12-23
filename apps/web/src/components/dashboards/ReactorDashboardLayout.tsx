@@ -1,5 +1,5 @@
-import { BatteryMedium, Home, Sun, UtilityPole, type LucideIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { BatteryMedium, Home, Orbit, Sun, UtilityPole, type LucideIcon } from "lucide-react";
+import { useState, type ReactNode } from "react";
 import { dayPeak, type DayPoint, type DaySeriesKey } from "../../lib/dayProfile";
 import { localMinuteOfDay } from "../../lib/plantStatus";
 import type { DashboardViewModels } from "../../viewmodels/dashboardViewModel";
@@ -10,7 +10,7 @@ import { describeDashboard, type EmsPolicy } from "./dashboardContext";
 import { DashboardHeader } from "./DashboardHeader";
 import { Cell, Cells, DayTrace, Legend, ND, Panel, Readout, fmtValue, withUnit } from "./instruments";
 import { BalancePanel, ContextPanel, DecisionLogPanel, DecisionPanel, PlantPanel, StatusStrip, useTopLoads } from "./panels";
-import { ReactorDial } from "./ReactorDial";
+import { FLOW_DEADBAND_W, ReactorDial } from "./ReactorDial";
 import { useDayProfile } from "./useDayProfile";
 
 function SourcePanel({
@@ -51,9 +51,11 @@ export function ReactorDashboardLayout({ vm, emsPolicy }: { vm: DashboardViewMod
   const topLoads = useTopLoads(vm, 3);
   const tel = context.flowTelemetry;
   const { kpis, plan } = vm;
-  const flow = buildEnergyFlowModel(tel, 20);
+  const flow = buildEnergyFlowModel(tel, FLOW_DEADBAND_W);
   const reservePct = vm.raw.decision?.effective_soc_min ?? vm.raw.config?.soc_min ?? null;
   const moving = flow.pvActive || flow.gridActive || flow.battActive;
+  const live = Boolean(tel) && !tel?.fault && !flow.isStale && (moving || flow.loadActive);
+  const [replay, setReplay] = useState(0);
   const signedAmps = tel?.battery_a != null && tel.battery_w != null ? Math.sign(tel.battery_w) * Math.abs(tel.battery_a) : null;
 
   return (
@@ -105,7 +107,16 @@ export function ReactorDashboardLayout({ vm, emsPolicy }: { vm: DashboardViewMod
             <Panel
               title="Flussi e giornata"
               sub="24 ore attorno all'inverter, una barra ogni 10 minuti"
-              right={<EmeraldStatusPill tone={flow.isStale || !tel ? "warn" : moving ? "ok" : "neutral"} label={flow.isStale || !tel ? "Dati fermi" : moving ? "Flusso attivo" : "In equilibrio"} />}
+              right={
+                <div className="dx-panel-actions">
+                  {live && (
+                    <button type="button" className="em-replay" onClick={() => setReplay((n) => n + 1)} title="Rivedi la giornata e il percorso dell’energia" aria-label="Rivedi la giornata e il percorso dell’energia">
+                      <Orbit size={18} aria-hidden="true" />
+                    </button>
+                  )}
+                  <EmeraldStatusPill tone={flow.isStale || !tel ? "warn" : moving ? "ok" : "neutral"} label={flow.isStale || !tel ? "Dati fermi" : moving ? "Flusso attivo" : "In equilibrio"} />
+                </div>
+              }
             >
               <ReactorDial
                 telemetry={tel}
@@ -114,6 +125,9 @@ export function ReactorDashboardLayout({ vm, emsPolicy }: { vm: DashboardViewMod
                 nowHour={localMinuteOfDay(vm.generatedAt, vm.timezone) / 60}
                 plan={plan}
                 reservePct={reservePct}
+                replay={replay}
+                live={live}
+                readingAt={vm.generatedAt}
               />
               <Legend
                 items={[

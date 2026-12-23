@@ -2118,6 +2118,7 @@
 
 .em-house-orb-core {
   position: relative;
+  border-radius: 50%;
   background-size: 200% 200%;
   opacity: 0.62;
   filter: blur(2.2px);

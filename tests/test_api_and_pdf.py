@@ -79,18 +79,24 @@ def test_user_theme_preferences_validation_and_isolation():
     assert default_prefs.color_scheme == "dark"
     assert default_prefs.density == "comfortable"
     assert default_prefs.reduced_motion is False
+    # Preferences saved before 2.3.0 have no dashboard theme and must keep the standard dashboard.
+    assert UserPreferencesPayload.model_validate({"style": "emerald"}).dashboard_theme == "current"
+    with pytest.raises(ValueError):
+        UserPreferencesPayload(dashboard_theme="hologram")  # type: ignore[arg-type]
 
     emerald = UserPreferencesPayload(
         style="emerald",
         color_scheme="system",
         density="compact",
         reduced_motion=True,
+        dashboard_theme="reactor",
     )
     assert emerald.model_dump() == {
         "style": "emerald",
         "color_scheme": "system",
         "density": "compact",
         "reduced_motion": True,
+        "dashboard_theme": "reactor",
     }
     assert _user_prefs_key("admin") != _user_prefs_key("viewer")
 

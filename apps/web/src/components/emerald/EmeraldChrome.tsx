@@ -34,11 +34,13 @@ export function EmeraldPageHeader({
   subtitle,
   badges,
   actions,
+  toolbar,
 }: {
   title: string;
   subtitle?: string;
   badges?: ReactNode;
   actions?: ReactNode;
+  toolbar?: ReactNode;
 }) {
   return (
     <header className="em-page-header" data-ui-template="emerald">
@@ -47,9 +49,10 @@ export function EmeraldPageHeader({
           <h1 className="em-page-title">{title}</h1>
           {subtitle && <p className="em-page-sub">{subtitle}</p>}
         </div>
-        {(badges || actions) && (
+        {(badges || actions || toolbar) && (
           <div className="em-page-header-right">
             {badges && <div className="em-header-badges">{badges}</div>}
+            {toolbar && <div className="em-header-toolbar">{toolbar}</div>}
             {actions && <div className="em-header-actions">{actions}</div>}
           </div>
         )}

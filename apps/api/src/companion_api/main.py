@@ -168,6 +168,7 @@ class UserPreferencesPayload(BaseModel):
     color_scheme: Literal["dark", "light", "system"] = "dark"
     density: Literal["comfortable", "compact"] = "comfortable"
     reduced_motion: bool = False
+    dashboard_theme: Literal["current", "reactor", "schematic"] = "current"
 
 
 async def _evening_telegram_digest_loop(app: FastAPI) -> None:

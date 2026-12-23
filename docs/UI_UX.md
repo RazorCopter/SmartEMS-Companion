@@ -3,6 +3,7 @@
 ## Identità Visiva e Design Tokens (`apps/web/src/styles/tokens.css`)
 
 - **Temi**: Dark theme predefinito (`#091011` canvas, `#111d1f` surface) + Light theme opzionale (`#f1f5f4`).
+- **Temi della dashboard** (selettore accanto al titolo, preferenza `dashboard_theme` per utente): `Attuale`; `Reattore`, flussi al centro e 24 ore attorno all'inverter; `Unifilare`, schema elettrico con le misure sul punto. Codice in `apps/web/src/components/dashboards/`, stili in `themes/emerald/dashboards.css`. I tre condividono dati, intestazione e regole (`dashboardContext.ts`).
 - **Colori semantici**:
   - Accento primario: verde acqua `#2dd4bf`
   - Fotovoltaico: giallo/ambra `#f5b942`

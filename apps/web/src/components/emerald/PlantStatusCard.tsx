@@ -19,7 +19,7 @@ function kwh(wh: number): string {
   return `${(wh / 1000).toLocaleString("it-IT", { maximumFractionDigits: 1 })} kWh`;
 }
 
-function planText(plan: TodayPlan): string {
+export function planText(plan: TodayPlan): string {
   if (plan.minutesLeft <= 0) return `La scadenza di carica delle ${plan.deadlineLabel} è passata.`;
   if (!plan.active) return `Prossima scadenza di carica alle ${plan.deadlineLabel}. Ora non serve una carica guidata.`;
   const parts = [`Obiettivo ${plan.targetPct}% entro le ${plan.deadlineLabel}, fra ${fmtDurationCompact(plan.minutesLeft * 60)}.`];

@@ -20,7 +20,9 @@ export function sanitizePreferences(raw: unknown): ThemePreferences {
       : "dark";
   const density = obj.density === "compact" ? "compact" : "comfortable";
   const reduced_motion = Boolean(obj.reduced_motion);
-  return { style, color_scheme, density, reduced_motion };
+  const dashboard_theme =
+    obj.dashboard_theme === "reactor" || obj.dashboard_theme === "schematic" ? obj.dashboard_theme : "current";
+  return { style, color_scheme, density, reduced_motion, dashboard_theme };
 }
 
 export function loadCachedPreferences(username?: string | null): ThemePreferences {

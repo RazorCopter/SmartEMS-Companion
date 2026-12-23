@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { ArrowRight, CloudFog, Home, ShieldAlert, ShieldCheck, Sun, Thermometer } from "lucide-react";
+import { explainDecision } from "../../lib/explainDecision";
 import { fmtTime, fmtWatts } from "../../lib/format";
 import type { DecisionViewModel } from "../../viewmodels/dashboardViewModel";
 import { HelpTip } from "../HelpTip";
@@ -111,28 +112,7 @@ export function EmeraldDecisionCard({
 
       {/* Explainability summary in plain Italian */}
       {(() => {
-        const strat = decision.effectiveStrategyLabel;
-        const seasonTag = decision.fogActive ? "Protezione nebbia" : decision.tone === "safety" ? "Limite Safety attivo" : null;
-        let explain = "";
-        if (runtimeState === "LIVE_FAILSAFE_HOLD") {
-          explain = "Controllo sospeso: riprende da solo dopo 45 secondi di dati regolari.";
-        } else if (operatingMode !== "LIVE" && operatingMode !== "SHADOW") {
-          explain = "Stato ESP non disponibile. La modalità di controllo non è confermata.";
-        } else if (operatingMode === "LIVE" && delegatedNative) {
-          explain = `${strat}: casa e batteria sono gestite dall'inverter.`;
-        } else if (decision.holdSeconds != null) {
-          explain = "Verifica carica completa · " + Math.floor(decision.holdSeconds / 60) + " min " + decision.holdSeconds % 60 + " s consecutivi rimanenti";
-        } else if (decision.noSurplus && strat.includes("Charge First")) {
-          explain = "In attesa di surplus FV · Scarica bloccata";
-        } else if (strat.includes("Charge First")) {
-          explain = `${seasonTag ? `${seasonTag} · ` : ""}Priorità alla ricarica batteria e blocco scarica fino al 100%.`;
-        } else if (strat.includes("Target SOC")) {
-          explain = "Ricarica modulata in base al tempo residuo e alla potenza disponibile.";
-        } else if (operatingMode === "LIVE") {
-          explain = `${strat}: l'ESP32 comanda la batteria.`;
-        } else {
-          explain = "Simulazione: l'ESP32 calcola le decisioni ma non comanda l'inverter.";
-        }
+        const explain = explainDecision(decision, { operatingMode, runtimeState, delegatedNative });
         return (
           <div className="em-dec-explain">
             <ShieldCheck size={14} style={{ color: "var(--accent-teal)", flexShrink: 0 }} aria-hidden="true" />

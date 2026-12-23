@@ -16,6 +16,9 @@ export interface WaterHeaterThresholds {
   /** Null = the battery always goes first. */
   turn_minute: number | null;
   turn_soc_pct: number;
+  /** Days as YYYY-MM-DD: first day away and day of return. */
+  vacation_from: string | null;
+  vacation_until: string | null;
   liters: number | null;
 }
 
@@ -93,6 +96,8 @@ export const w = (v: number) => `${new Intl.NumberFormat("it-IT", { maximumFract
 
 export const minuteLabel = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 
+export const dayLabel = (iso: string) => iso.split("-").reverse().slice(0, 2).join("/");
+
 export function solarPct(day: Partial<WaterHeaterDay> | undefined): number | null {
   return day?.kwh && day.kwh >= 0.01 ? Math.min(100, ((day.solar_kwh ?? 0) / day.kwh) * 100) : null;
 }
@@ -143,6 +148,12 @@ function describe(d: WaterHeaterDetail, timezone: string): { title: string; reas
       return { title: "In attesa di sole", reason: `Servono ${w(t.on_surplus_w)} dopo la casa${kept}.`, tone: "neutral" };
     case "OUTSIDE_WINDOW":
       return { title: "Fuori orario", reason: `Lavora dalle ${minuteLabel(t.start_minute)} alle ${minuteLabel(t.end_minute)}.`, tone: "neutral" };
+    case "VACATION":
+      return {
+        title: auto || !d.switch_on ? "In vacanza" : "In vacanza, ma l'interruttore è chiuso",
+        reason: t.vacation_until ? `Non scalda fino al rientro, ${dayLabel(t.vacation_until)}.` : "Non scalda finché non spegni la modalità vacanza.",
+        tone: auto || !d.switch_on ? "info" : "warn",
+      };
     case "MANUAL_END":
       return { title: "Spegnimento in corso", reason: "L'accensione manuale è finita.", tone: "info" };
     case "NO_DATA":
@@ -191,5 +202,6 @@ export function configProblem(c: WaterHeaterConfig): string | null {
   if (c.off_surplus_w >= c.on_surplus_w) return "La soglia di spegnimento deve essere più bassa di quella di accensione.";
   if (c.soc_off_pct > c.soc_on_pct) return "Il SOC di spegnimento non può superare quello di accensione.";
   if (c.end_minute <= c.start_minute) return "La fascia oraria deve finire dopo l'inizio.";
+  if (c.vacation_until && (!c.vacation_from || c.vacation_until <= c.vacation_from)) return "Il rientro deve essere dopo l'inizio della vacanza.";
   return null;
 }

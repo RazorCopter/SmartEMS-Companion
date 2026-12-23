@@ -5,7 +5,7 @@ The heater keeps its own thermostat. The only actuator is the metering switch up
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 import math
 from typing import Literal
 
@@ -49,6 +49,11 @@ class WaterHeaterConfig(BaseModel):
     turn_minute: int | None = Field(default=12 * 60, ge=0, le=1439)
     turn_soc_pct: int = Field(default=40, ge=0, le=100)
 
+    #: Holiday: no heating from this day (YYYY-MM-DD) until the day of return, which is a normal day again.
+    #: Without a return date it lasts until it is switched off by hand.
+    vacation_from: str | None = None
+    vacation_until: str | None = None
+
     #: Tank size, only to turn energy into degrees. None = not shown.
     liters: int | None = Field(default=None, ge=10, le=1000)
 
@@ -60,7 +65,18 @@ class WaterHeaterConfig(BaseModel):
             raise ValueError("Il SOC di spegnimento non può superare quello di accensione")
         if self.end_minute <= self.start_minute:
             raise ValueError("La fascia oraria deve finire dopo l'inizio")
+        try:
+            start, back = (date.fromisoformat(d) if d else None for d in (self.vacation_from, self.vacation_until))
+        except ValueError:
+            raise ValueError("Data della vacanza non valida") from None
+        if back and (start is None or back <= start):
+            raise ValueError("Il rientro deve essere dopo l'inizio della vacanza")
         return self
+
+    def on_vacation(self, today: date) -> bool:
+        return bool(self.vacation_from) and date.fromisoformat(self.vacation_from) <= today and (
+            not self.vacation_until or today < date.fromisoformat(self.vacation_until)
+        )
 
 
 def load_config(stored: object) -> WaterHeaterConfig:
@@ -173,7 +189,14 @@ class SurplusRules:
         heater_w: float,
         switched_at: datetime | None,
         hot_today: bool = False,
+        vacation: bool = False,
     ) -> Verdict:
+        if vacation:
+            self._reset_timers()
+            self.share, self.reserved_w = None, 0.0
+            self.average_w = None if reading is None else surplus_w(reading, heater_w if switch_on else 0.0)
+            self._at = now
+            return Verdict(False if switch_on else None, "VACATION")
         if reading is None:
             self.share, self.reserved_w = None, 0.0
             self._reset_timers()

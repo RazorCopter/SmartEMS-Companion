@@ -133,6 +133,25 @@ def test_battery_keeps_its_share_until_it_is_the_turn_of_the_water():
     assert share(700, soc=96) == ("SOC", 0)
 
 
+def test_holiday_keeps_it_off_until_the_day_of_return():
+    p = Plant()
+    assert p.run(11, 3000) == [True]
+    p.heater.cfg = p.heater.cfg.model_copy(update={"vacation_from": "2026-06-20", "vacation_until": "2026-06-22"})
+    assert p.run(1, 3000) == [False]  # at once, the minimum run time does not apply
+    assert p.heater.verdict.phase == "VACATION"
+    p.now += timedelta(days=1)
+    assert p.run(30, 3000) == []
+    p.heater.override = Override(True, p.now + timedelta(minutes=30))
+    assert p.run(29, 3000) == [True]
+    assert p.run(2, 3000) == [False]
+    p.now += timedelta(days=1)
+    assert p.run(12, 3000) == [True]
+    for bad in ({"vacation_until": "2026-06-22"}, {"vacation_from": "2026-06-22", "vacation_until": "2026-06-22"}, {"vacation_from": "domani"}):
+        with pytest.raises(ValueError):
+            WaterHeaterConfig(**bad)
+    assert WaterHeaterConfig(vacation_from="2026-06-22").on_vacation(NOON.date()) is False
+
+
 def test_heavy_import_stops_it_before_the_minimum_run_time():
     p = Plant(min_on_min=60)
     p.run(11, 3000)

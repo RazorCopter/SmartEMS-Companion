@@ -198,6 +198,7 @@ class WaterHeater:
             self.cfg, now, local.hour * 60 + local.minute, reading,
             switch_on=self.switch_on, heater_w=self.heater_w, switched_at=self.switched_at,
             hot_today=self.full_at is not None and self.full_at.astimezone(self.tz).date() == local.date(),
+            vacation=self.cfg.on_vacation(local.date()),
         )
         target = self.verdict.target if self.cfg.mode == "auto" else None
         if self.override:
@@ -320,6 +321,7 @@ EVENT_REASONS = {
     "BATTERY_FIRST": "batteria sotto la soglia: ha la precedenza",
     "GRID_IMPORT": "prelievo dalla rete oltre il limite",
     "OUTSIDE_WINDOW": "fuori dalla fascia oraria",
+    "VACATION": "modalità vacanza",
     "NO_DATA": "misure dell'impianto non disponibili",
     "MANUAL_ON": "comando manuale",
     "MANUAL_OFF": "comando manuale",

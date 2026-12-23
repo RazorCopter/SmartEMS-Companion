@@ -37,6 +37,9 @@ const GROUPS: Array<{ title: string; note: string; fields: Array<{ key: NumericK
   },
 ];
 
+/** Today in the browser's time zone, as YYYY-MM-DD. */
+const today = () => new Date().toLocaleDateString("sv-SE");
+
 const toMinute = (hhmm: string) => {
   const [h, m] = hhmm.split(":").map(Number);
   return h * 60 + m;
@@ -95,7 +98,7 @@ export function HeaterSettings({ isAdmin, detail }: { isAdmin: boolean; detail: 
       sub={isAdmin ? undefined : "sola lettura: serve il ruolo admin"}
       right={isAdmin && (
         <div className="wh-actions">
-          <button type="button" className="btn" onClick={() => set({ ...data.defaults, mode: form.mode, topic: form.topic, liters: form.liters })}>
+          <button type="button" className="btn" onClick={() => set({ ...data.defaults, mode: form.mode, topic: form.topic, liters: form.liters, vacation_from: form.vacation_from, vacation_until: form.vacation_until })}>
             <RotateCcw size={14} aria-hidden="true" /> Valori iniziali
           </button>
           <button type="button" className="btn primary" disabled={!dirty || Boolean(problem) || save.isPending} onClick={() => save.mutate(form)}>
@@ -124,6 +127,31 @@ export function HeaterSettings({ isAdmin, detail }: { isAdmin: boolean; detail: 
           {goesLive && (
             <p className="wh-feedback wh-feedback-warn">
               Prima di salvare disattiva in Home Assistant l’automazione “Gestione Scaldabagno con Radiazione Solare”, altrimenti comandano in due.
+            </p>
+          )}
+        </section>
+        <section className="wh-group wh-group-wide">
+          <h3>Vacanza</h3>
+          <p className="dx-note">
+            L'acqua non viene scaldata e tutto il sole va a casa, batteria e rete. Il giorno del rientro riprende da sola. I comandi manuali funzionano sempre.
+          </p>
+          <div className="wh-fields">
+            <Field label="Modalità vacanza" hint="Si attiva quando salvi.">
+              <select className="input-field" value={form.vacation_from ? "on" : "off"} onChange={(e) => set(e.target.value === "on" ? { vacation_from: today() } : { vacation_from: null, vacation_until: null })}>
+                <option value="off">Spenta</option>
+                <option value="on">Attiva</option>
+              </select>
+            </Field>
+            <Field label="Dal" hint="Primo giorno senza acqua calda.">
+              <input type="date" className="input-field mono" disabled={!form.vacation_from} value={form.vacation_from ?? ""} onChange={(e) => e.target.value && set({ vacation_from: e.target.value })} />
+            </Field>
+            <Field label="Rientro il" hint="Quel giorno l'acqua si scalda di nuovo. Vuoto = finché non la spegni.">
+              <input type="date" className="input-field mono" disabled={!form.vacation_from} min={form.vacation_from ?? undefined} value={form.vacation_until ?? ""} onChange={(e) => set({ vacation_until: e.target.value || null })} />
+            </Field>
+          </div>
+          {form.vacation_from && form.mode === "shadow" && (
+            <p className="wh-feedback wh-feedback-warn">
+              In “Solo osservazione” il Companion non tocca l'interruttore: per tenerlo spento scegli “Automatico”.
             </p>
           )}
         </section>

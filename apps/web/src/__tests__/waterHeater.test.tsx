@@ -9,7 +9,7 @@ afterEach(cleanup);
 
 const config: WaterHeaterConfig = {
   mode: "auto", topic: "", on_surplus_w: 1600, off_surplus_w: 1100, soc_on_pct: 95, soc_off_pct: 85, max_import_w: 800,
-  on_delay_min: 10, off_delay_min: 5, min_on_min: 15, min_off_min: 10, start_minute: 480, end_minute: 1140, liters: null,
+  on_delay_min: 10, off_delay_min: 5, min_on_min: 15, min_off_min: 10, start_minute: 480, end_minute: 1140, turn_minute: 720, turn_soc_pct: 40, liters: null,
 };
 const NOW = Date.parse("2026-06-20T10:00:00Z");
 
@@ -19,7 +19,7 @@ const payload = (detail: object = {}, over: object = {}): WaterHeaterPayload => 
   detail: {
     mode: "auto", phase: "HEATING", wait_s: null, topic: "zigbee2mqtt/POW-HotWater", candidates: [], switch_on: true, switched_at: null,
     power_w: 1510, voltage_v: 231, current_a: 6.5, meter_at: null, rated_w: 1510, full: false, full_at: null, surplus_w: 2300,
-    surplus_avg_w: 2280, soc: 97, command_failed: false, override: null, today: { kwh: 2, solar_kwh: 1.9, on_s: 4800 }, days: {},
+    surplus_avg_w: 2280, share: "SOC", reserved_w: 0, soc: 97, command_failed: false, override: null, today: { kwh: 2, solar_kwh: 1.9, on_s: 4800 }, days: {},
     thresholds: config, ...detail,
   },
   ...over,
@@ -35,6 +35,12 @@ describe("water heater view", () => {
     const v = describeWaterHeater(payload({ mode: "shadow", phase: "CONFIRMING", wait_s: 240, switch_on: false, power_w: 0 }), "Europe/Rome", NOW);
     expect(v.title).toBe("Si accenderebbe tra 4 min");
     expect(v.modeLabel).toBe("Solo osservazione");
+  });
+
+  it("says when the sun is shared with the battery", () => {
+    const plan = describeWaterHeater(payload({ share: "PLAN", reserved_w: 900, soc: 60 }), "Europe/Rome", NOW);
+    expect(plan.reason).toMatch(/tolti 900 W per la batteria/);
+    expect(describeWaterHeater(payload({ share: "TURN", soc: 60 }), "Europe/Rome", NOW).reason).toMatch(/turno dell'acqua/);
   });
 
   it("never shows an old or unreachable reading as current", () => {

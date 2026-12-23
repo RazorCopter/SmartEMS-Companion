@@ -26,6 +26,7 @@ Il collector parla direttamente con l'interruttore: niente cloud e niente Home A
 - **Topic**: quello scelto nella pagina Scaldabagno. Se è vuoto, il primo dispositivo Zigbee2MQTT con `state` e `power` il cui nome contiene hotwater, scaldabagno, boiler o velis. Altrimenti il ponte `afore/afore-ems/v1/companion/water_heater/device`.
 - **Comandi**: `<topic>/set` con `{"state":"ON"}` o `{"state":"OFF"}`. Vale solo se l'interruttore conferma il nuovo stato; dopo 3 tentativi parte un avviso e si riprova ogni 5 minuti.
 - **Sole disponibile** = immissione in rete + carica batteria + consumo dello scaldabagno. Non dipende quindi dal fatto che sia acceso.
+- **Divisione con la batteria** (`ems/decision`, massimo 3 minuti): sotto la soglia di SOC lo scaldabagno usa il sole che resta dopo `candidate_w`, la potenza chiesta dalla strategia (`TARGET_SOC`, `CHARGE_FIRST`, `MAINTENANCE`). In `TARGET_SOC`, dall'ora del turno e fino alla prima acqua calda del giorno, passa davanti alla batteria. In `SELF_USE` vale solo la soglia di SOC.
 - **Senza telemetria** non accende; se è acceso in Automatico, spegne dopo 3 minuti.
 - **Se si ferma il Companion** lo stato resta quello che era: il package facoltativo `deploy/ha/afore_water_heater.yaml` spegne dopo 10 minuti. Lo stesso file contiene il ponte per interruttori non Zigbee2MQTT.
 

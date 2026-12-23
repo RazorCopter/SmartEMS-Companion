@@ -5,7 +5,7 @@ import { apiFetch } from "../../lib/api";
 import { configProblem, minuteLabel, w, type WaterHeaterConfig, type WaterHeaterDetail } from "../../lib/waterHeater";
 import { Panel } from "../dashboards/instruments";
 
-type NumericKey = "on_surplus_w" | "off_surplus_w" | "soc_on_pct" | "soc_off_pct" | "max_import_w" | "on_delay_min" | "off_delay_min" | "min_on_min" | "min_off_min";
+type NumericKey = "on_surplus_w" | "off_surplus_w" | "soc_on_pct" | "soc_off_pct" | "max_import_w" | "on_delay_min" | "off_delay_min" | "min_on_min" | "min_off_min" | "turn_soc_pct";
 
 const GROUPS: Array<{ title: string; note: string; fields: Array<{ key: NumericKey; label: string; hint: string; unit: string; min: number; max: number; step: number }> }> = [
   {
@@ -19,10 +19,10 @@ const GROUPS: Array<{ title: string; note: string; fields: Array<{ key: NumericK
   },
   {
     title: "Precedenza alla batteria",
-    note: "Lo scaldabagno parte solo quando la batteria è già carica.",
+    note: "Sopra questa carica tutto il sole va all'acqua. Sotto, la batteria prende la potenza chiesta dall'EMS e l'acqua solo il resto.",
     fields: [
-      { key: "soc_on_pct", label: "Accendi dal", hint: "Carica minima per partire.", unit: "%", min: 0, max: 100, step: 1 },
-      { key: "soc_off_pct", label: "Spegni sotto il", hint: "Se la carica scende fin qui, torna prima la batteria.", unit: "%", min: 0, max: 100, step: 1 },
+      { key: "soc_on_pct", label: "Tutto all'acqua dal", hint: "La batteria è quasi piena: aspetta.", unit: "%", min: 0, max: 100, step: 1 },
+      { key: "soc_off_pct", label: "Si divide sotto il", hint: "Mentre scalda: la batteria riprende la sua parte.", unit: "%", min: 0, max: 100, step: 1 },
     ],
   },
   {
@@ -150,6 +150,27 @@ export function HeaterSettings({ isAdmin, detail }: { isAdmin: boolean; detail: 
           </section>
         ))}
         <section className="wh-group">
+          <h3>Turno dell'acqua</h3>
+          <p className="dx-note">
+            Nelle giornate buone (EMS in Target SOC), da quest'ora l'acqua passa davanti alla batteria finché non è calda una volta. Poi la batteria recupera entro la sua scadenza.
+          </p>
+          <div className="wh-fields">
+            <Field label="Turno" hint="Senza turno, prima sempre la batteria.">
+              <select className="input-field" value={form.turn_minute == null ? "off" : "on"} onChange={(e) => set({ turn_minute: e.target.value === "on" ? data.defaults.turn_minute ?? 720 : null })}>
+                <option value="on">Attivo</option>
+                <option value="off">Spento</option>
+              </select>
+            </Field>
+            <Field label="Dalle" hint="Serve il tempo per scaldare e poi finire la batteria.">
+              <input type="time" className="input-field mono" disabled={form.turn_minute == null} value={form.turn_minute == null ? "" : minuteLabel(form.turn_minute)} onChange={(e) => e.target.value && set({ turn_minute: toMinute(e.target.value) })} />
+            </Field>
+            <Field label="Con batteria almeno al" hint="Sotto, la batteria tiene il suo posto." unit="%">
+              <input type="number" className="input-field mono" min={0} max={100} disabled={form.turn_minute == null} value={form.turn_soc_pct}
+                onChange={(e) => e.target.value !== "" && set({ turn_soc_pct: Math.max(0, Math.min(100, Math.round(Number(e.target.value)))) })} />
+            </Field>
+          </div>
+        </section>
+        <section className="wh-group wh-group-wide">
           <h3>Orario e impianto</h3>
           <p className="dx-note">Fuori dalla fascia resta spento, salvo comando manuale.</p>
           <div className="wh-fields">

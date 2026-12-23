@@ -87,6 +87,9 @@ class DeviceRuntimeState:
     last_telemetry_ts: datetime | None = None
     last_telemetry_payload: TelemetryPayload | None = None
     last_decision_payload: DecisionAuditPayload | None = None
+    #: Most recent decision by timestamp, which a reboot (seq restarts) or a backfill cannot confuse.
+    latest_decision: DecisionAuditPayload | None = None
+    latest_decision_ts: datetime | None = None
     last_strategy: str | None = None
     last_configured_strategy: str | None = None
     last_safety_reason: str | None = None
@@ -907,6 +910,8 @@ class IngestionEngine:
             self.state.last_seq = dec.seq
             self.state.last_uptime_ms = dec.uptime_ms
             self.state.last_decision_payload = dec
+        if self.state.latest_decision_ts is None or src_ts >= self.state.latest_decision_ts:
+            self.state.latest_decision, self.state.latest_decision_ts = dec, src_ts
 
         await self._upsert_device(
             session,

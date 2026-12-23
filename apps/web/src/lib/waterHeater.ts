@@ -13,6 +13,9 @@ export interface WaterHeaterThresholds {
   min_off_min: number;
   start_minute: number;
   end_minute: number;
+  /** Null = the battery always goes first. */
+  turn_minute: number | null;
+  turn_soc_pct: number;
   liters: number | null;
 }
 
@@ -44,6 +47,10 @@ export interface WaterHeaterDetail {
   full_at: string | null;
   surplus_w: number | null;
   surplus_avg_w: number | null;
+  /** Why the heater may use the surplus: battery charged, water's turn, or what the battery leaves. */
+  share: "SOC" | "TURN" | "PLAN" | null;
+  /** Part of the surplus kept for the battery. */
+  reserved_w: number;
   soc: number | null;
   command_failed: boolean;
   override: { on: boolean; until: string } | null;
@@ -112,11 +119,12 @@ function describe(d: WaterHeaterDetail, timezone: string): { title: string; reas
   }
   // In shadow the sentence says what the rules would do; the switch is left to someone else.
   const say = (title: string, shadowTitle: string, reason: string, tone: HeaterTone) => ({ title: auto ? title : shadowTitle, reason, tone });
+  const kept = d.share === "PLAN" && d.reserved_w > 0 ? `, tolti ${w(d.reserved_w)} per la batteria` : "";
   switch (d.phase) {
     case "HEATING":
       return d.full
         ? { title: "Acqua calda", reason: "Il termostato ha staccato: l'interruttore resta chiuso finché c'è sole.", tone: "ok" }
-        : say("Accumulo dal sole", "Resterebbe acceso", `Il sole disponibile resta sopra ${w(t.off_surplus_w)}.`, "ok");
+        : say("Accumulo dal sole", "Resterebbe acceso", d.share === "TURN" ? "È il turno dell'acqua: la batteria recupera dopo." : `Il sole disponibile resta sopra ${w(t.off_surplus_w)}${kept}.`, "ok");
     case "FADING":
       return say(`Spegnimento tra ${wait}`, `Si spegnerebbe tra ${wait}`, `Il sole disponibile è sceso sotto ${w(t.off_surplus_w)}.`, "warn");
     case "CONFIRMING":
@@ -129,10 +137,10 @@ function describe(d: WaterHeaterDetail, timezone: string): { title: string; reas
       return say("Spegnimento in corso", "Si spegnerebbe adesso", `Prelievo dalla rete oltre ${w(t.max_import_w)}.`, "warn");
     case "BATTERY_FIRST":
       return d.switch_on
-        ? say("Spegnimento in corso", "Si spegnerebbe adesso", `Batteria sotto il ${t.soc_off_pct}%: ha la precedenza.`, "warn")
-        : { title: "Prima la batteria", reason: `Si parte quando la carica arriva al ${t.soc_on_pct}%.`, tone: "neutral" };
+        ? say("Spegnimento in corso", "Si spegnerebbe adesso", `Batteria sotto il ${t.soc_off_pct}% e nessuna quota per l'acqua: ha la precedenza.`, "warn")
+        : { title: "Prima la batteria", reason: `Si parte al ${t.soc_on_pct}% di carica${t.turn_minute != null ? `, o dalle ${minuteLabel(t.turn_minute)} se l'EMS è in Target SOC` : ""}.`, tone: "neutral" };
     case "WAITING_SURPLUS":
-      return { title: "In attesa di sole", reason: `Servono ${w(t.on_surplus_w)} disponibili, dopo casa e batteria.`, tone: "neutral" };
+      return { title: "In attesa di sole", reason: `Servono ${w(t.on_surplus_w)} dopo la casa${kept}.`, tone: "neutral" };
     case "OUTSIDE_WINDOW":
       return { title: "Fuori orario", reason: `Lavora dalle ${minuteLabel(t.start_minute)} alle ${minuteLabel(t.end_minute)}.`, tone: "neutral" };
     case "MANUAL_END":

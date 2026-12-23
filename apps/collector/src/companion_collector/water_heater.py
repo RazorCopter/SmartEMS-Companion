@@ -42,6 +42,8 @@ NAME_HINT = re.compile(r"hot.?water|scaldabagno|scaldacqua|water.?heater|boiler|
 
 TICK_S = 5.0
 TELEMETRY_MAX_AGE_S = 60.0
+#: Longer than for telemetry: the plan changes slowly, and losing it switches the heater off.
+DECISION_MAX_AGE_S = 180.0
 CONFIRM_S = 20.0
 MAX_ATTEMPTS = 3
 RETRY_AFTER_FAILURE_S = 300.0
@@ -195,6 +197,7 @@ class WaterHeater:
         self.verdict = self.rules.decide(
             self.cfg, now, local.hour * 60 + local.minute, reading,
             switch_on=self.switch_on, heater_w=self.heater_w, switched_at=self.switched_at,
+            hot_today=self.full_at is not None and self.full_at.astimezone(self.tz).date() == local.date(),
         )
         target = self.verdict.target if self.cfg.mode == "auto" else None
         if self.override:
@@ -283,6 +286,8 @@ class WaterHeater:
             "full_at": iso(self.full_at),
             "surplus_w": None if reading is None else round(surplus_w(reading, self.heater_w)),
             "surplus_avg_w": None if self.rules.average_w is None else round(self.rules.average_w),
+            "share": self.rules.share,
+            "reserved_w": round(self.rules.reserved_w),
             "soc": None if reading is None else reading.soc,
             "command_failed": self.command_failed,
             "override": {"on": manual.on, "until": iso(manual.until)} if manual else None,
@@ -328,7 +333,10 @@ def current_reading(engine: IngestionEngine, now: datetime) -> Reading | None:
         return None
     if tel.telemetry_valid is False or tel.grid_w is None or tel.battery_w is None or tel.soc is None:
         return None
-    return Reading(float(tel.grid_w), float(tel.battery_w), float(tel.soc))
+    dec, dec_at = engine.state.latest_decision, engine.state.latest_decision_ts
+    if dec is None or dec_at is None or abs((now - dec_at).total_seconds()) > DECISION_MAX_AGE_S:
+        return Reading(float(tel.grid_w), float(tel.battery_w), float(tel.soc))
+    return Reading(float(tel.grid_w), float(tel.battery_w), float(tel.soc), dec.strategy, dec.candidate_w)
 
 
 async def water_heater_loop(

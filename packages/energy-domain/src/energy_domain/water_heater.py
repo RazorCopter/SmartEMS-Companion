@@ -44,6 +44,11 @@ class WaterHeaterConfig(BaseModel):
     start_minute: int = Field(default=8 * 60, ge=0, le=1439)
     end_minute: int = Field(default=19 * 60, ge=1, le=1440)
 
+    #: From this minute, on days the EMS charges at a guided pace, the water goes before the battery
+    #: until it is hot once. None = the battery always goes first.
+    turn_minute: int | None = Field(default=12 * 60, ge=0, le=1439)
+    turn_soc_pct: int = Field(default=40, ge=0, le=100)
+
     #: Tank size, only to turn energy into degrees. None = not shown.
     liters: int | None = Field(default=None, ge=10, le=1000)
 
@@ -89,6 +94,34 @@ class Reading:
     grid_w: float
     battery_w: float
     soc: float
+    #: EMS strategy and the charge power it is asking for. None = no recent decision.
+    strategy: str | None = None
+    battery_request_w: float | None = None
+
+
+#: Strategies in which the requested power is a plan. In Self Use it is just whatever is left over.
+PLANNED = frozenset({"TARGET_SOC", "CHARGE_FIRST", "MAINTENANCE"})
+
+
+def heater_share(
+    cfg: WaterHeaterConfig, minute_of_day: int, reading: Reading, *, switch_on: bool, hot_today: bool
+) -> tuple[str | None, float]:
+    """Why the heater may use the surplus now, and how much of it is reserved for the battery.
+
+    SOC:  the battery is charged enough, all the surplus is free.
+    TURN: it is the water's turn, the battery catches up afterwards.
+    PLAN: the battery takes the power the EMS asks for, the heater what would go to the grid.
+    """
+    if reading.soc >= (cfg.soc_off_pct if switch_on else cfg.soc_on_pct):
+        return "SOC", 0.0
+    if (
+        cfg.turn_minute is not None and minute_of_day >= cfg.turn_minute and not hot_today
+        and reading.strategy == "TARGET_SOC" and reading.soc >= cfg.turn_soc_pct
+    ):
+        return "TURN", 0.0
+    if reading.strategy in PLANNED and reading.battery_request_w is not None:
+        return "PLAN", max(0.0, reading.battery_request_w)
+    return None, 0.0
 
 
 @dataclass(frozen=True)
@@ -103,7 +136,7 @@ class Verdict:
 def surplus_w(reading: Reading, heater_w: float) -> float:
     """PV power left once the house is served, as if the heater were off.
 
-    Battery charge counts as available: the battery comes first through the SOC thresholds.
+    Battery charge counts as available: `heater_share` says how much of it is kept for the battery.
     """
     return -reading.grid_w + reading.battery_w + heater_w
 
@@ -118,6 +151,8 @@ class SurplusRules:
 
     def __init__(self) -> None:
         self.average_w: float | None = None
+        self.share: str | None = None
+        self.reserved_w = 0.0
         self._at: datetime | None = None
         self._last_reading_at: datetime | None = None
         self._enough_since: datetime | None = None
@@ -137,8 +172,10 @@ class SurplusRules:
         switch_on: bool,
         heater_w: float,
         switched_at: datetime | None,
+        hot_today: bool = False,
     ) -> Verdict:
         if reading is None:
+            self.share, self.reserved_w = None, 0.0
             self._reset_timers()
             self.average_w = self._at = None
             if self._last_reading_at is None:
@@ -156,6 +193,8 @@ class SurplusRules:
             dt = max(0.0, (now - self._at).total_seconds())
             self.average_w += (value - self.average_w) * (1.0 - math.exp(-dt / SMOOTHING_S))
         self._at = now
+        self.share, self.reserved_w = heater_share(cfg, minute_of_day, reading, switch_on=switch_on, hot_today=hot_today)
+        free_w = self.average_w - self.reserved_w
 
         if not cfg.start_minute <= minute_of_day < cfg.end_minute:
             self._reset_timers()
@@ -166,12 +205,12 @@ class SurplusRules:
 
         if switch_on:
             self._enough_since = None
-            if reading.soc < cfg.soc_off_pct:
+            if self.share is None:
                 return Verdict(False, "BATTERY_FIRST")
             self._import_since = (self._import_since or now) if reading.grid_w > cfg.max_import_w else None
             if self._import_since and (now - self._import_since).total_seconds() >= IMPORT_CUTOFF_S:
                 return Verdict(False, "GRID_IMPORT")
-            if self.average_w >= cfg.off_surplus_w:
+            if free_w >= cfg.off_surplus_w:
                 self._short_since = None
                 return Verdict(None, "HEATING")
             self._short_since = self._short_since or now
@@ -179,10 +218,10 @@ class SurplusRules:
             return Verdict(None, "FADING", left) if left else Verdict(False, "SURPLUS_LOST")
 
         self._short_since = self._import_since = None
-        if reading.soc < cfg.soc_on_pct:
+        if self.share is None:
             self._enough_since = None
             return Verdict(None, "BATTERY_FIRST")
-        if self.average_w < cfg.on_surplus_w:
+        if free_w < cfg.on_surplus_w:
             self._enough_since = None
             return Verdict(None, "WAITING_SURPLUS")
         self._enough_since = self._enough_since or now

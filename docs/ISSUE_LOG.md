@@ -36,6 +36,10 @@
 - Retention settings change the real TimescaleDB policies. Telemetry retention cannot go below 8 days.
 - The live WebSocket reconnects by itself.
 
+## Fixed in 2.4.1
+
+- The water heater waited for a 95% battery. With the guided charge the EMS gets there only near its deadline (15:30), so the water started too late while the surplus went to the grid. It now also uses the sun the battery is not asked to take, and has a turn before the battery (default from 12:00).
+
 ## Added in 2.4.0
 
 - Water heater as a solar store: surplus rules in the collector, `Scaldabagno` page with its thresholds, heater in all three dashboards, two Telegram notifications.

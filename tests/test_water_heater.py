@@ -2,11 +2,12 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 import json
+import math
 
 import pytest
 
 from companion_collector.water_heater import WaterHeater, switch_candidates
-from energy_domain.water_heater import Override, Reading, WaterHeaterConfig, load_config, solar_part_w, surplus_w
+from energy_domain.water_heater import Override, Reading, WaterHeaterConfig, heater_share, load_config, solar_part_w, surplus_w
 
 NOON = datetime(2026, 6, 20, 10, 0, tzinfo=timezone.utc)  # 12:00 in Rome
 TOPIC = "zigbee2mqtt/POW-HotWater"
@@ -69,6 +70,67 @@ def test_battery_has_priority_and_hysteresis():
     assert p.run(11, 3000, soc=95) == [True]
     assert p.run(10, 3000, soc=86) == []
     assert p.run(1, 3000, soc=84) == [False]
+
+
+DAY = datetime(2026, 7, 24, 6, 0, tzinfo=timezone.utc)  # 08:00 in Rome
+
+
+def summer_day(peak_w: float, *, strategy: str = "TARGET_SOC", capacity_wh: float = 10240, **cfg) -> dict:
+    """A July day with the battery at 35% at 08:00, charged by the EMS at the pace needed for 15:10.
+
+    Same power split as the firmware: the battery gets min(request, PV - house - heater), the grid the rest.
+    """
+    p, soc, tank_wh, start, end = Plant(start=DAY, **cfg), 35.0, 0.0, None, None
+    soc_at_deadline = None
+    for step in range(11 * 720):  # until 19:00
+        p.now += timedelta(seconds=5)
+        hour = 8 + step / 720
+        pv = max(0.0, peak_w * math.cos((hour - 13.2) / 7.3 * math.pi / 2))
+        heating = bool(p.heater.switch_on) and tank_wh < 1650
+        watts = 1490 if heating else 0
+        if p.heater.switch_on and p.heater.heater_w != watts:
+            p.report("ON", watts)
+        surplus = pv - 400 - watts
+        need_wh = (100 - soc) / 100 * capacity_wh / 0.9 * 1.15
+        in_plan = hour < 15.5 and soc < 100
+        request = max(200.0, min(1000.0, need_wh / max(0.25, 15.17 - hour))) if in_plan else None
+        battery = min(request if request is not None else 2500.0, surplus) if soc < 100 else min(0.0, surplus)
+        reading = Reading(battery - surplus, battery, soc, strategy if in_plan else "SELF_USE", request if in_plan else battery)
+        command = p.heater.tick(p.now, reading)
+        if command is not None:
+            p.report("ON" if command else "OFF", 0)
+            p.commands.append((p.now, command))
+        soc = min(100.0, soc + battery * (0.9 if battery > 0 else 1) / 720 / capacity_wh * 100)
+        if heating:
+            start = start or hour
+            tank_wh += watts / 720
+            if tank_wh >= 1650:
+                end = hour
+        if soc_at_deadline is None and hour >= 15.5:
+            soc_at_deadline = soc
+    return {"start": start, "end": end, "soc": soc_at_deadline, "switches": len(p.commands)}
+
+
+def test_summer_water_is_hot_well_before_the_battery_deadline():
+    rich = summer_day(5000)
+    assert rich["start"] < 11 and rich["end"] < 12.5  # only what the battery does not ask for
+    tight = summer_day(2900)
+    assert 12 <= tight["start"] < 12.4 and tight["end"] < 14  # the water's turn
+    late = summer_day(2900, turn_minute=None)
+    assert late["start"] is None or late["start"] > 14.5
+    for day in (rich, tight):
+        assert day["soc"] >= 94 and day["switches"] <= 6
+
+
+def test_battery_keeps_its_share_until_it_is_the_turn_of_the_water():
+    cfg = WaterHeaterConfig()
+    share = lambda minute, soc=60.0, strategy="TARGET_SOC", hot=False: heater_share(
+        cfg, minute, Reading(0, 0, soc, strategy, 900), switch_on=False, hot_today=hot)
+    assert share(700) == ("PLAN", 900)
+    assert share(720) == ("TURN", 0)
+    assert share(720, hot=True) == share(720, soc=30) == share(720, strategy="CHARGE_FIRST") == ("PLAN", 900)
+    assert share(720, strategy="SELF_USE") == (None, 0)
+    assert share(700, soc=96) == ("SOC", 0)
 
 
 def test_heavy_import_stops_it_before_the_minimum_run_time():

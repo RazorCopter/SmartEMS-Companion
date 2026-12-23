@@ -73,6 +73,22 @@ NOTIFICATION_CATALOG: list[dict[str, Any]] = [
         "event_types": ["STRATEGY_CHANGE"],
     },
     {
+        "key": "water_heater_fault",
+        "label": "Scaldabagno: comando non eseguito",
+        "description": "Avvisa quando l'interruttore dello scaldabagno non conferma il comando dopo tre tentativi.",
+        "severity": "warning",
+        "default_enabled": True,
+        "event_types": ["WATER_HEATER_COMMAND_FAILED"],
+    },
+    {
+        "key": "water_heater_switch",
+        "label": "Scaldabagno: accensione e spegnimento",
+        "description": "Notifica ogni accensione e spegnimento dello scaldabagno, con il motivo.",
+        "severity": "info",
+        "default_enabled": False,
+        "event_types": ["WATER_HEATER_ON", "WATER_HEATER_OFF"],
+    },
+    {
         "key": "daily_digest",
         "label": "Riepilogo energetico ed economico serale (20:30)",
         "description": "Invia ogni sera alle 20:30 un riepilogo con produzione FV, autosufficienza, beneficio economico e SOC attuale.",

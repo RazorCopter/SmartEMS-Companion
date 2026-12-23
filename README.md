@@ -4,7 +4,7 @@
 
 **Emerald Control — Real-Time Energy Monitor, Analytics & Remote Control Dashboard for SmartEMS-ESP32**
 
-[![Version](https://img.shields.io/badge/version-v2.3.1-00d4aa?style=for-the-badge)](https://github.com/RazorCopter/SmartEMS-Companion)
+[![Version](https://img.shields.io/badge/version-v2.4.0-00d4aa?style=for-the-badge)](https://github.com/RazorCopter/SmartEMS-Companion)
 [![Frontend](https://img.shields.io/badge/React%2018-TypeScript%20%2B%20Vite-38bdf8?style=for-the-badge&logo=react&logoColor=white)](#tech-stack)
 [![Backend](https://img.shields.io/badge/FastAPI-Python%203.11-10b981?style=for-the-badge&logo=fastapi&logoColor=white)](#tech-stack)
 [![Firmware](https://img.shields.io/badge/ESP32-SmartEMS--ESP32%20v5.2.7-f59e0b?style=for-the-badge)](https://github.com/RazorCopter/SmartEMS-ESP32)
@@ -39,6 +39,7 @@
   - **Batteria & Limiti:** Max charge current (`A`/`W`) and seasonal SOC floors.
   - **Stagionalità & Predittivo:** Solar deadline, `low_sun_kwh`, BMS hold, and seasonal transition dates.
   - **Nebbia & Avanzate:** Full **Fog Protection** thresholds (`spread_c`, radiation, max hour, unlock ratio) and `surplus_damping` / `deadband` / `ramp` tuning.
+- **🔥 Water Heater as a Solar Store (`Scaldabagno`):** Switches an electric water heater on real PV surplus (grid + battery, not irradiance) through its metering switch over local MQTT. Battery-first SOC thresholds, cloud filter, time window, timed manual commands, shadow mode, daily kWh and solar share. No cloud needed.
 - **💶 Economic KPIs & Battery ETA:** Configurable `€/kWh` import/export tariffs in Settings with live daily savings (`Risparmio oggi: +€`) and dynamic battery runtime / time-to-100% estimates.
 - **📱 Installable PWA + Collector MQTT & Telegram:** Standalone dark-emerald PWA manifest for Android/iOS, collector MQTT energy publisher with HA Auto-Discovery, and smart Telegram alerts.
 

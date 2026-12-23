@@ -421,6 +421,13 @@ class IngestionEngine:
             await self._upsert_health(session, component, status, detail, now)
             await session.commit()
 
+    async def record_event(self, *, occurred_at: datetime, event_type: str, title: str, detail: str,
+                           metadata: dict[str, Any], severity: str = "info") -> None:
+        async with self.session_factory() as session:
+            await self._emit_event(session, occurred_at=occurred_at, event_type=event_type, severity=severity,
+                                   title=title, detail=detail, metadata=metadata)
+            await session.commit()
+
     async def ingest_sem_snapshot(self, data: dict[str, Any], received_at: datetime | None = None) -> None:
         now = received_at or datetime.now(timezone.utc)
         async with self.session_factory() as session:

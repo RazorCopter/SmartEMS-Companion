@@ -3,6 +3,7 @@ import type { DashboardViewModels, LiveChartRange } from "../../viewmodels/dashb
 import { buildEnergyFlowModel } from "../shared/energyFlowModel";
 import { CoverageRibbon } from "./CoverageRibbon";
 import { describeDashboard, type EmsPolicy } from "./dashboardContext";
+import { WaterHeaterPanel } from "../heater/WaterHeaterPanel";
 import { DashboardHeader } from "./DashboardHeader";
 import { Legend, Panel } from "./instruments";
 import { LiveChartPanel } from "./LiveChartPanel";
@@ -57,6 +58,7 @@ export function SchematicDashboardLayout({ vm, chartRange, onChangeChartRange, e
               <DecisionLogPanel timezone={vm.timezone} />
               <BalancePanel vm={vm} />
             </div>
+            <WaterHeaterPanel vm={vm} className="dx-span" />
             <LoadsPanel vm={vm} />
           </aside>
         </div>

@@ -1,5 +1,8 @@
+import { useNavigate } from "react-router-dom";
 import { describeDashboard, type EmsPolicy } from "../dashboards/dashboardContext";
 import { CoverageRibbon } from "../dashboards/CoverageRibbon";
+import { WaterHeaterPanel } from "../heater/WaterHeaterPanel";
+import { heaterOf } from "../../lib/waterHeater";
 import { DashboardHeader } from "../dashboards/DashboardHeader";
 import { LiveChartPanel } from "../dashboards/LiveChartPanel";
 import type { DashboardViewModels, LiveChartRange } from "../../viewmodels/dashboardViewModel";
@@ -17,6 +20,7 @@ interface Props {
 }
 
 export function EmeraldDashboardLayout({ vm, chartRange, onChangeChartRange, emsPolicy }: Props) {
+  const navigate = useNavigate();
   const tel = vm.telemetry;
   const ctx = describeDashboard(vm, emsPolicy);
   const { flowTelemetry, auxDetail } = ctx;
@@ -48,6 +52,8 @@ export function EmeraldDashboardLayout({ vm, chartRange, onChangeChartRange, ems
           gridExportKwh={vm.kpis.gridExportKwh}
           battChargeKwh={vm.kpis.batteryChargeKwh}
           battDischargeKwh={vm.kpis.batteryDischargeKwh}
+          heater={heaterOf(vm)}
+          onOpenHeater={() => navigate("/scaldabagno")}
           homeLoads={(vm.raw.system as { home_loads?: { status?: string; recorded_at?: string | null; detail?: Record<string, number> | null } | null } | undefined)?.home_loads ?? null}
         />
         <EmeraldDecisionCard
@@ -60,6 +66,8 @@ export function EmeraldDashboardLayout({ vm, chartRange, onChangeChartRange, ems
           cooldownSeconds={typeof auxDetail?.mode_switch_cooldown_remaining_s === "number" ? auxDetail.mode_switch_cooldown_remaining_s : null}
         />
       </section>
+
+      <WaterHeaterPanel vm={vm} className="wh-panel-wide" />
 
       {/* ROW 4: 75% WIDE LIVE CHART + 3 HERO KPIs | 25% AUTONOMOUS STATO IMPIANTO PANEL */}
       <section className="em-row-bottom">

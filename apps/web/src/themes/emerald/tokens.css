@@ -21,6 +21,7 @@
   --pv-color: #fbbf24;
   --pv-soft: rgba(251, 191, 36, 0.13);
   --home-color: #c084fc;
+  --heat-color: #ff7849;
   --home-soft: rgba(192, 132, 252, 0.13);
   --battery-color: #10f5a0;
   --battery-soft: rgba(16, 245, 160, 0.13);
@@ -66,6 +67,7 @@
   --pv-color: #b45309;
   --pv-soft: rgba(180, 83, 9, 0.1);
   --home-color: #7c3aed;
+  --heat-color: #be185d;
   --home-soft: rgba(124, 58, 237, 0.1);
   --battery-color: #059669;
   --battery-soft: rgba(5, 150, 105, 0.11);

@@ -224,6 +224,8 @@
 .dx-box-inverter > svg { width: 78px; flex: none; }
 .dx-box-inverter > div { display: flex; flex-direction: column; gap: 6px; }
 .dx-tag { position: absolute; padding: 1px 5px; border-radius: 3px; background: var(--bg-surface); font: 700 12px/1.4 var(--font-mono, ui-monospace, monospace); color: var(--text-secondary); white-space: nowrap; }
+.dx-box .dx-box-link { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; align-self: flex-start; }
+.dx-stack-core { display: grid; gap: 12px; min-width: 0; }
 .dx-button { display: grid; place-items: center; min-height: 40px; border: 1px solid var(--accent-teal); border-radius: 7px; background: var(--accent-teal-soft); color: var(--accent-teal); font-size: 13px; font-weight: 600; text-decoration: none; }
 .dx-charge { display: flex; gap: 3px; }
 .dx-charge span { flex: 1; height: 18px; border-radius: 2px; background: var(--bg-elevated); }

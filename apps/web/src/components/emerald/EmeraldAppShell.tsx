@@ -11,6 +11,7 @@ import {
   ChevronRight,
   Cpu,
   FileText,
+  Flame,
   History,
   LayoutDashboard,
   LogOut,
@@ -49,6 +50,7 @@ const NAV_GROUPS = [
       { to: "/", label: "Dashboard", icon: LayoutDashboard },
       { to: "/storico", label: "Storico", icon: History },
       { to: "/decisioni", label: "Decisioni", icon: Activity },
+      { to: "/scaldabagno", label: "Scaldabagno", icon: Flame },
     ],
   },
   {

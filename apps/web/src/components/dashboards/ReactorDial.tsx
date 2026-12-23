@@ -1,7 +1,8 @@
 import { useMemo, useState, type CSSProperties, type PointerEvent } from "react";
-import { BatteryMedium, Home, Sun, UtilityPole, type LucideIcon } from "lucide-react";
+import { BatteryMedium, Flame, Home, Sun, UtilityPole, type LucideIcon } from "lucide-react";
 import { dayPeak, daySegments, niceStep, strategyBands, type DayPoint } from "../../lib/dayProfile";
 import { strategyLabel } from "../../lib/format";
+import type { WaterHeaterView } from "../../lib/waterHeater";
 import type { TodayPlan } from "../../lib/plantStatus";
 import { AforeInverterGlyph } from "../emerald/AforeInverterGlyph";
 import { JarvisCoreBackdrop, NodeSourceAura, PulseRing, RadialFlowTrack, buildFlowPaint, flowIntensity } from "../emerald/flowMotion";
@@ -14,6 +15,10 @@ const BASE = 322;
 const OUTWARD = 74;
 const INWARD = 34;
 const NODE = 185;
+/** The water heater sits between house and battery and is fed by the house. */
+const HEATER = C + 131;
+/** From the edge of the house node to the edge of the heater, relative to the heater's center. */
+const HEATER_WIRE = [37, -90, 14, -34];
 const BARS_PER_HOUR = 6;
 const GLOW = "dx-particle-glow";
 /** Below this a reading counts as zero, for the drawing and for the colors of the sources. */
@@ -108,10 +113,11 @@ interface Props {
   live: boolean;
   /** Time of the last reading: each new one sends a ping from the hand. */
   readingAt: string;
+  heater?: WaterHeaterView | null;
 }
 
 /** Live flows around the inverter, inside a 24 h dial of what today has looked like so far. */
-export function ReactorDial({ telemetry, flow, points, nowHour, plan, reservePct, replay, live, readingAt }: Props) {
+export function ReactorDial({ telemetry, flow, points, nowHour, plan, reservePct, replay, live, readingAt, heater }: Props) {
   const [ref, width] = useElementWidth<HTMLDivElement>(900);
   const compact = width < 560;
   const [cursor, setCursor] = useState<number | null>(null);
@@ -368,6 +374,22 @@ export function ReactorDial({ telemetry, flow, points, nowHour, plan, reservePct
           <Node x={C} y={C - NODE} icon={Sun} color="var(--pv-color)" value={split(pv)} compact={compact} />
           <Node x={C + NODE} y={C} icon={Home} color="var(--home-color)" value={split(load)} compact={compact} />
           <Node x={C - NODE} y={C} icon={UtilityPole} color="var(--grid-color)" value={split(grid, true)} compact={compact} />
+          {heater?.detail && (
+            <g opacity={heater.on ? 1 : 0.7}>
+              <title>{`Scaldabagno ${withUnit(heater.watts, "W")}: ${heater.title}`}</title>
+              <g transform={`translate(${HEATER} ${HEATER}) scale(${zoom})`}>
+                <RadialFlowTrack id="dx-heater" path={`M${HEATER_WIRE[0] / zoom} ${HEATER_WIRE[1] / zoom}L${HEATER_WIRE[2] / zoom} ${HEATER_WIRE[3] / zoom}`} incoming={false} active={live && heater.heating} color="var(--heat-color)" watts={heater.watts} {...track} />
+              </g>
+              <circle cx={HEATER} cy={HEATER} r="36" fill="var(--bg-canvas)" stroke="var(--heat-color)" strokeWidth={compact ? 3 : 2.5} strokeDasharray={heater.on ? undefined : "5 5"} />
+              <Flame x={HEATER - (compact ? 20 : 10)} y={HEATER - (compact ? 20 : 27)} width={compact ? 40 : 20} height={compact ? 40 : 20} color="var(--heat-color)" fill={heater.heating ? "var(--heat-color)" : "none"} strokeWidth={1.7} aria-hidden="true" />
+              {!compact && (
+                <>
+                  <text x={HEATER} y={HEATER + 11} className="dx-dial-num" fontSize="16" fill="var(--heat-color)">{split(heater.watts)[0]}</text>
+                  <text x={HEATER} y={HEATER + 26} className="dx-dial-unit" fontSize="12">{split(heater.watts)[1]}</text>
+                </>
+              )}
+            </g>
+          )}
           <circle cx={C} cy={C + NODE} r="50" fill="none" stroke="var(--bg-elevated)" strokeWidth="5" />
           {soc != null && (
             <circle

@@ -1,8 +1,9 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { Coins, Orbit, X } from "lucide-react";
+import { Coins, Flame, Orbit, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { apiFetch } from "../../lib/api";
+import type { WaterHeaterView } from "../../lib/waterHeater";
 import { fmtAbsKw, fmtPct } from "../../lib/format";
 import { springSheet, springSnappy, tactileHover, tactileTap } from "../../lib/motionPresets";
 import { buildEnergyFlowModel, type NodeId, type QualityKind } from "../shared/energyFlowModel";
@@ -28,6 +29,8 @@ interface Props {
   battChargeKwh?: number | null;
   battDischargeKwh?: number | null;
   homeLoads?: HomeLoadsPayload | null;
+  heater?: WaterHeaterView | null;
+  onOpenHeater?: () => void;
   deadbandW?: number;
 }
 
@@ -100,6 +103,8 @@ export function EmeraldEnergyMonitor({
   battChargeKwh,
   battDischargeKwh,
   homeLoads,
+  heater,
+  onOpenHeater,
   deadbandW = 35,
 }: Props) {
   const [pulseId, replayPulse] = useState(0);
@@ -514,6 +519,39 @@ export function EmeraldEnergyMonitor({
               {shortHomeState(flow.load, flow.loadActive)}
             </text>
           </g>
+
+          {/* WATER HEATER: a load of the house, so it hangs from it */}
+          {heater?.detail && (
+            <>
+              <RadialFlowTrack
+                id="em-d-heater"
+                pulse={pulse}
+                incoming={false}
+                path="M 534 310 L 534 334"
+                active={heater.heating && !flow.isStale}
+                color="var(--heat-color)"
+                watts={heater.watts}
+                deadband={deadbandW}
+              />
+              <g
+                className="em-circle-node"
+                role="link"
+                tabIndex={0}
+                aria-label={`Scaldabagno: ${fmtAbsKw(heater.watts)}, ${heater.title}`}
+                onClick={() => onOpenHeater?.()}
+                onKeyDown={(e) => e.key === "Enter" && onOpenHeater?.()}
+              >
+                <rect x="506" y="330" width="150" height="62" rx="12" fill="transparent" />
+                <circle cx="534" cy="361" r="25" fill="var(--bg-surface-2)" stroke="var(--heat-color)" strokeOpacity={heater.on ? 1 : 0.5} strokeWidth="2.2" />
+                <Flame x={522} y={349} width={24} height={24} color="var(--heat-color)" fill={heater.heating ? "var(--heat-color)" : "none"} strokeWidth={1.9} aria-hidden="true" />
+                <text x="567" y="354" fill="var(--text-secondary)" fontSize="12" fontWeight="700">Scaldabagno</text>
+                <text x="567" y="377" fill="var(--heat-color)" fontSize="17" fontWeight="500" className="em-num-tech">
+                  {formatSplitPower(heater.watts).num}
+                  <tspan fill="var(--text-muted)" fontSize="12"> {formatSplitPower(heater.watts).unit}</tspan>
+                </text>
+              </g>
+            </>
+          )}
 
           {/* BOTTOM ICONIC CIRCULAR NODE: BATTERIA WITH SOC PROGRESS RING */}
           <NodeSourceAura

@@ -7,6 +7,8 @@ import { EmeraldStatusPill } from "../emerald/EmeraldChrome";
 import { buildEnergyFlowModel } from "../shared/energyFlowModel";
 import { CoverageRibbon } from "./CoverageRibbon";
 import { describeDashboard, type EmsPolicy } from "./dashboardContext";
+import { heaterOf } from "../../lib/waterHeater";
+import { WaterHeaterPanel } from "../heater/WaterHeaterPanel";
 import { DashboardHeader } from "./DashboardHeader";
 import { Cell, Cells, DayTrace, Legend, ND, Panel, Readout, fmtValue, withUnit } from "./instruments";
 import { BalancePanel, ContextPanel, DecisionLogPanel, DecisionPanel, PlantPanel, StatusStrip, useTopLoads } from "./panels";
@@ -128,6 +130,7 @@ export function ReactorDashboardLayout({ vm, emsPolicy }: { vm: DashboardViewMod
                 replay={replay}
                 live={live}
                 readingAt={vm.generatedAt}
+                heater={heaterOf(vm)}
               />
               <Legend
                 items={[
@@ -146,7 +149,10 @@ export function ReactorDashboardLayout({ vm, emsPolicy }: { vm: DashboardViewMod
                 ]}
               />
             </Panel>
-            <DecisionLogPanel timezone={vm.timezone} rows={5} />
+            <div className="dx-stack-core">
+              <WaterHeaterPanel vm={vm} />
+              <DecisionLogPanel timezone={vm.timezone} rows={5} />
+            </div>
           </div>
 
           <div className="dx-reactor-side">

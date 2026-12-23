@@ -4,6 +4,7 @@
 
 - **Temi**: Dark theme predefinito (`#091011` canvas, `#111d1f` surface) + Light theme opzionale (`#f1f5f4`).
 - **Temi della dashboard** (selettore accanto al titolo, preferenza `dashboard_theme` per utente): `Attuale`; `Reattore`, flussi al centro e 24 ore attorno all'inverter; `Unifilare`, schema elettrico con le misure sul punto. Codice in `apps/web/src/components/dashboards/`, stili in `themes/emerald/dashboards.css`. In `Reattore` si muove solo ciò che è vivo: con dati fermi, guasto o movimento ridotto le particelle, la scansione e gli impulsi si spengono. I tre condividono dati, intestazione e regole (`dashboardContext.ts`).
+- **Scaldabagno** (`/scaldabagno`, codice in `components/heater/`, stili in `themes/emerald/waterHeater.css`, colore `--heat-color`): nodo e riquadro in tutti e tre i temi, con assorbimento, motivo dello stato e distanza dalle soglie. La pagina dedicata contiene comandi manuali, giornata, accumulo e la sezione `Soglie e gestione`.
 - **Colori semantici**:
   - Accento primario: verde acqua `#2dd4bf`
   - Fotovoltaico: giallo/ambra `#f5b942`

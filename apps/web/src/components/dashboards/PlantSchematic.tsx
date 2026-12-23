@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { Activity, BatteryMedium, CloudSun, Cpu, Home, Server, Sun, ToggleRight, UtilityPole, type LucideIcon } from "lucide-react";
+import { Activity, BatteryMedium, CloudSun, Cpu, Flame, Home, Server, Sun, ToggleRight, UtilityPole, type LucideIcon } from "lucide-react";
+import { heaterOf } from "../../lib/waterHeater";
 import type { DashboardViewModels } from "../../viewmodels/dashboardViewModel";
 import { AforeInverterGlyph } from "../emerald/AforeInverterGlyph";
 import type { DerivedEnergyFlow } from "../shared/energyFlowModel";
@@ -14,7 +15,14 @@ const BATTERY = "var(--battery-color)";
 const GRID = "var(--grid-color)";
 const DATA = "var(--accent-teal)";
 const IDLE = "var(--missing-grey)";
-const HEIGHT = 710;
+const HEAT = "var(--heat-color)";
+const HEIGHT = 790;
+/** Top of the bottom row and of the boxes on the load side. */
+const ROW = 570;
+const HOUSE_Y = 85;
+const GRID_Y = 224;
+const HEATER_Y = 366;
+const AUX_Y = 511;
 
 interface Rect {
   x: number;
@@ -104,6 +112,7 @@ function readPlant(vm: DashboardViewModels, context: DashboardContext, flow: Der
     homeColor: flow.gridImport && (grid ?? 0) > Math.abs(ac ?? 0) ? GRID : discharging ? BATTERY : flow.pvActive ? PV : GRID,
     chargeColor: flow.pvActive && (pv ?? 0) >= (grid ?? 0) ? PV : GRID,
     aux: auxText(context),
+    heater: heaterOf(vm),
     command: context.confirmedW ?? vm.decision.simulatedW,
     reserve: (vm.raw.decision?.effective_soc_min ?? vm.raw.config?.soc_min ?? null) as number | null,
     gridState: grid == null ? ND : flow.gridImport ? "prelievo" : flow.gridExport ? "immissione" : "equilibrio",
@@ -158,7 +167,7 @@ function WideSchematic({ vm, context, flow, loadPeak, pvPeak, width: W }: Props 
 
   return (
     <div className="dx-sheet" style={{ width: W, height: HEIGHT }}>
-      <svg width={W} height={HEIGHT} viewBox={`0 0 ${W} ${HEIGHT}`} role="img" aria-label={`Schema unifilare. Fotovoltaico ${withUnit(flow.pv, "W")}, batteria ${withUnit(flow.batt, "W")} ${p.battState}, casa ${withUnit(flow.load, "W")}, rete ${withUnit(flow.grid, "W")} ${p.gridState}, relè AUX1 ${p.aux}.`}>
+      <svg width={W} height={HEIGHT} viewBox={`0 0 ${W} ${HEIGHT}`} role="img" aria-label={`Schema unifilare. Fotovoltaico ${withUnit(flow.pv, "W")}, batteria ${withUnit(flow.batt, "W")} ${p.battState}, casa ${withUnit(flow.load, "W")}, rete ${withUnit(flow.grid, "W")} ${p.gridState}, scaldabagno ${withUnit(p.heater.watts, "W")} ${p.heater.title}, relè AUX1 ${p.aux}.`}>
         <rect x={mppt - 18} y="2" width={inv + 190 + 18 - (mppt - 18)} height="362" rx="12" fill={DATA} fillOpacity=".03" stroke={DATA} strokeOpacity=".5" strokeDasharray="7 6" />
         <Wire d={`M${src} 85H${mppt}`} active={p.pv1Active} color={PV} />
         <Wire d={`M${src} 255H${mppt}`} active={p.pv2Active} color={PV} />
@@ -166,17 +175,19 @@ function WideSchematic({ vm, context, flow, loadPeak, pvPeak, width: W }: Props 
         <Wire d={`M${mppt + 130} 255H${bus}`} active={p.pv2Active} color={PV} />
         <Wire d={`M${bus} 255V170`} active={p.live && (p.dc ?? 0) > 20 && (p.pv2Active || flow.battDischarge)} color={p.busColor} />
         <Wire d={`M${bus} 170H${inv}`} active={p.live && Math.abs(p.dc ?? 0) > 20} reverse={(p.dc ?? 0) < 0} color={(p.dc ?? 0) < 0 ? GRID : p.busColor} width={4} />
-        <Wire d={`M${bus} 255V490`} active={flow.battActive} reverse={flow.battDischarge} color={flow.battDischarge ? BATTERY : p.chargeColor} width={4} />
+        <Wire d={`M${bus} 255V${ROW}`} active={flow.battActive} reverse={flow.battDischarge} color={flow.battDischarge ? BATTERY : p.chargeColor} width={4} />
         <Wire d={`M${inv + 190} 170H${acBus}`} active={p.acActive} reverse={p.acReverse} color={p.acReverse ? GRID : p.busColor} />
-        <Wire d={`M${acBus} 170V85H${loads}`} active={flow.loadActive} color={p.homeColor} />
-        <Wire d={`M${loads} 255H${acBus}V170`} active={flow.gridActive} reverse={flow.gridExport} color={GRID} />
-        <Wire d={`M${acBus} 255V425H${loads}`} active={p.aux === "acceso"} color={HOME} />
-        <path d={`M${modbus} 345V490`} className="dx-data" />
-        <path d={`M${espX + espW} 590H${loads}`} className="dx-data" />
-        {[[dcSwitch, 85], [dcSwitch, 255], [acSwitch, 85], [acSwitch, 255]].map(([x, y]) => <Breaker key={`${x}-${y}`} x={x} y={y} />)}
-        <Breaker x={bus} y={430} vertical />
-        <Breaker x={acSwitch} y={425} closed={p.aux === "acceso"} color={p.aux === "acceso" ? undefined : IDLE} />
-        {[[bus, 170], [bus, 255], [acBus, 170], [acBus, 255]].map(([x, y]) => <circle key={`${x}-${y}`} cx={x} cy={y} r="5" fill="var(--text-secondary)" />)}
+        <Wire d={`M${acBus} 170V${HOUSE_Y}H${loads}`} active={flow.loadActive} color={p.homeColor} />
+        <Wire d={`M${loads} ${GRID_Y}H${acBus}V170`} active={flow.gridActive} reverse={flow.gridExport} color={GRID} />
+        <Wire d={`M${acBus} ${GRID_Y}V${HEATER_Y}H${loads}`} active={p.live && p.heater.heating} color={HEAT} />
+        <Wire d={`M${acBus} ${HEATER_Y}V${AUX_Y}H${loads}`} active={p.aux === "acceso"} color={HOME} />
+        <path d={`M${modbus} 345V${ROW}`} className="dx-data" />
+        <path d={`M${espX + espW} 690H${loads}`} className="dx-data" />
+        {[[dcSwitch, 85], [dcSwitch, 255], [acSwitch, HOUSE_Y], [acSwitch, GRID_Y]].map(([x, y]) => <Breaker key={`${x}-${y}`} x={x} y={y} />)}
+        <Breaker x={bus} y={470} vertical />
+        <Breaker x={acSwitch} y={HEATER_Y} closed={p.heater.on === true} color={p.heater.on ? undefined : IDLE} />
+        <Breaker x={acSwitch} y={AUX_Y} closed={p.aux === "acceso"} color={p.aux === "acceso" ? undefined : IDLE} />
+        {[[bus, 170], [bus, 255], [acBus, 170], [acBus, GRID_Y], [acBus, HEATER_Y]].map(([x, y]) => <circle key={`${x}-${y}`} cx={x} cy={y} r="5" fill="var(--text-secondary)" />)}
       </svg>
 
       <Box x={0} y={20} w={src} h={130} title="Stringa PV1" icon={Sun} color={PV}>
@@ -215,18 +226,23 @@ function WideSchematic({ vm, context, flow, loadPeak, pvPeak, width: W }: Props 
         <Meta>{[`oggi ${withUnit(kpis.loadKwh, "kWh", 2)}`, `max ${fmtValue(loadPeak)}`]}</Meta>
         <Bar pct={((flow.load ?? 0) / Math.max(loadPeak ?? 0, 500)) * 100} color={HOME} height={6} />
       </Box>
-      <Box x={loads} y={190} w={loadW} h={130} title="Rete" icon={UtilityPole} color={GRID}>
+      <Box x={loads} y={162} w={loadW} h={124} title="Rete" icon={UtilityPole} color={GRID}>
         <Readout value={flow.grid} unit="W" color={GRID} size={25} signed />
         <Meta>{[withUnit(tel?.grid_v, "V", 1), withUnit(tel?.hz, "Hz", 2)]}</Meta>
         <Meta>{[`presi ${fmtValue(kpis.gridImportKwh, 2)}`, `ceduti ${fmtValue(kpis.gridExportKwh, 2)}`]}</Meta>
       </Box>
-      <Box x={loads} y={362} w={loadW} h={126} title="Relè AUX1" icon={ToggleRight} color={p.aux === "acceso" ? HOME : "var(--text-secondary)"}>
+      <Box x={loads} y={298} w={loadW} h={136} title="Scaldabagno" icon={Flame} color={HEAT}>
+        <Readout value={p.heater.watts} unit="W" color={HEAT} size={25} />
+        <Meta>{[withUnit(p.heater.volts, "V"), withUnit(p.heater.amps, "A", 2), `${fmtValue(p.heater.todayKwh, 1)} kWh`]}</Meta>
+        <Link to="/scaldabagno" className="dx-link dx-box-link" title={p.heater.reason}>{p.heater.title}</Link>
+      </Box>
+      <Box x={loads} y={446} w={loadW} h={112} title="Relè AUX1" icon={ToggleRight} color={p.aux === "acceso" ? HOME : "var(--text-secondary)"}>
         <span className="dx-readout" style={{ fontSize: 20, color: p.aux === "acceso" ? BATTERY : "var(--text-secondary)" }}>
           {p.aux === "acceso" ? "Chiuso" : p.aux === "spento" ? "Aperto" : ND}
         </span>
         <Link to="/impostazioni" className="dx-button">Comanda il relè</Link>
       </Box>
-      <Box x={0} y={490} w={battX - 30} h={214} title={tight ? "Meteo" : "Temperature e meteo"} icon={CloudSun} color="var(--text-secondary)">
+      <Box x={0} y={ROW} w={battX - 30} h={214} title={tight ? "Meteo" : "Temperature e meteo"} icon={CloudSun} color="var(--text-secondary)">
         <dl className="dx-rows">
           <KeyRow label="Esterno">{withUnit(ha?.tempC, "°C", 1)}</KeyRow>
           <KeyRow label="Irraggiamento">{withUnit(ha?.radiationWm2, "W/m²")}</KeyRow>
@@ -235,7 +251,7 @@ function WideSchematic({ vm, context, flow, loadPeak, pvPeak, width: W }: Props 
           <KeyRow label="Nebbia" color={ha?.fog ? "var(--safety-amber)" : undefined}>{tight && ha?.fog != null ? (ha.fog ? "presente" : "assente") : fogText(ha)}</KeyRow>
         </dl>
       </Box>
-      <Box x={battX} y={490} w={battW} h={214} title="Batteria" icon={BatteryMedium} color={BATTERY}>
+      <Box x={battX} y={ROW} w={battW} h={214} title="Batteria" icon={BatteryMedium} color={BATTERY}>
         <div className="dx-box-pair">
           <Readout value={flow.soc} unit="%" color={BATTERY} size={34} />
           <Readout value={flow.batt} unit="W" color={BATTERY} size={20} signed />
@@ -245,7 +261,7 @@ function WideSchematic({ vm, context, flow, loadPeak, pvPeak, width: W }: Props 
         <Meta>{[`entrati ${fmtValue(kpis.batteryChargeKwh, 2)}`, `usciti ${withUnit(kpis.batteryDischargeKwh, "kWh", 2)}`]}</Meta>
         <Meta>{[`riserva ${withUnit(p.reserve, "%")}`, `obiettivo ${withUnit(vm.plan?.targetPct, "%")}`]}</Meta>
       </Box>
-      <section className="dx-box dx-box-esp" style={{ left: espX, top: 490, width: espW, height: 214, borderColor: DATA }} aria-label="ESP32 EMS">
+      <section className="dx-box dx-box-esp" style={{ left: espX, top: ROW, width: espW, height: 214, borderColor: DATA }} aria-label="ESP32 EMS">
         <EspModule vm={vm} context={context} />
         <div>
           <h3 style={{ color: DATA }}>ESP32 EMS</h3>
@@ -258,7 +274,7 @@ function WideSchematic({ vm, context, flow, loadPeak, pvPeak, width: W }: Props 
           </dl>
         </div>
       </section>
-      <Box x={loads} y={510} w={loadW} h={194} title="Companion" icon={Server} color={DATA}>
+      <Box x={loads} y={ROW + 8} w={loadW} h={206} title="Companion" icon={Server} color={DATA}>
         <dl className="dx-rows">
           <SubsystemRow label="MQTT" status={comps.mqtt?.status} online="connesso" />
           <SubsystemRow label="Home Assistant" status={comps.home_assistant?.status} />
@@ -270,10 +286,10 @@ function WideSchematic({ vm, context, flow, loadPeak, pvPeak, width: W }: Props 
 
       <Tag x={src + 8} y={58} color={PV}>DC 1</Tag>
       <Tag x={src + 8} y={228} color={PV}>DC 2</Tag>
-      <Tag x={bus + 14} y={386} color={flow.battActive ? (flow.battDischarge ? BATTERY : p.chargeColor) : undefined}>{withUnit(flow.batt != null ? Math.abs(flow.batt) : null, "W")}</Tag>
-      <Tag x={modbus + 12} y={410} color={DATA}>RS485 Modbus</Tag>
-      {loads - espX - espW > 60 && <Tag x={(espX + espW + loads) / 2} y={563} color={DATA} center>MQTT</Tag>}
-      <Tag x={acBus} y={330} center>AC 230 V</Tag>
+      <Tag x={bus + 14} y={416} color={flow.battActive ? (flow.battDischarge ? BATTERY : p.chargeColor) : undefined}>{withUnit(flow.batt != null ? Math.abs(flow.batt) : null, "W")}</Tag>
+      <Tag x={modbus + 12} y={450} color={DATA}>RS485 Modbus</Tag>
+      {loads - espX - espW > 60 && <Tag x={(espX + espW + loads) / 2} y={663} color={DATA} center>MQTT</Tag>}
+      <Tag x={acBus} y={290} center>AC 230 V</Tag>
       <Tag x={mppt - 4} y={336} color={DATA}>Inverter ibrido</Tag>
     </div>
   );
@@ -295,13 +311,14 @@ function NarrowSchematic({ vm, context, flow, loadPeak, width: W }: Props & { wi
   const lane = (W - 34) / 2;
   const mid = W / 2;
   return (
-    <div className="dx-sheet dx-sheet-narrow" style={{ width: W, height: 536 }}>
-      <svg width={W} height={536} viewBox={`0 0 ${W} 536`} role="img" aria-label={`Schema unifilare. Fotovoltaico ${withUnit(flow.pv, "W")}, batteria ${withUnit(flow.batt, "W")} ${p.battState}, casa ${withUnit(flow.load, "W")}, rete ${withUnit(flow.grid, "W")} ${p.gridState}.`}>
+    <div className="dx-sheet dx-sheet-narrow" style={{ width: W, height: 638 }}>
+      <svg width={W} height={638} viewBox={`0 0 ${W} 638`} role="img" aria-label={`Schema unifilare. Fotovoltaico ${withUnit(flow.pv, "W")}, batteria ${withUnit(flow.batt, "W")} ${p.battState}, casa ${withUnit(flow.load, "W")}, rete ${withUnit(flow.grid, "W")} ${p.gridState}.`}>
         <Wire d={`M${leftWire} 96V130`} active={p.pv1Active} color={PV} />
         <Wire d={`M${rightWire} 96V130`} active={p.pv2Active} color={PV} />
         <Wire d={`M${leftWire} 254V296`} active={flow.battActive} reverse={flow.battDischarge} color={flow.battDischarge ? BATTERY : p.chargeColor} />
         <Wire d={`M${rightWire} 254V296`} active={flow.loadActive} color={p.homeColor} />
         <Wire d={`M${mid} 254V424H${right + 24}V436`} active={flow.gridActive} reverse={flow.gridImport} color={GRID} />
+        <Wire d={`M${W - 12} 412V424H${W - 5}V545H${W - 24}V552`} active={p.live && p.heater.heating} color={HEAT} />
         <path d={`M${leftWire} 412V436`} className="dx-data" />
         <Breaker x={leftWire} y={275} vertical />
         <Breaker x={rightWire} y={275} vertical />
@@ -343,6 +360,12 @@ function NarrowSchematic({ vm, context, flow, loadPeak, width: W }: Props & { wi
       <Box x={right} y={436} w={col} h={96} title="Rete" icon={UtilityPole} color={GRID}>
         <Readout value={flow.grid} unit="W" color={GRID} size={20} signed />
         <Meta>{[withUnit(tel?.grid_v, "V"), p.gridState]}</Meta>
+      </Box>
+      <Box x={0} y={552} w={W} h={82} title="Scaldabagno" icon={Flame} color={HEAT}>
+        <div className="dx-box-pair">
+          <Readout value={p.heater.watts} unit="W" color={HEAT} size={20} />
+          <Link to="/scaldabagno" className="dx-link dx-box-link">{p.heater.title}</Link>
+        </div>
       </Box>
     </div>
   );

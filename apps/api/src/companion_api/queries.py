@@ -389,6 +389,7 @@ async def get_system_status(session: AsyncSession, device_id: str) -> dict[str, 
         "firmware_version": device.firmware_version if device else None,
         "last_seen_at": device.last_seen_at.isoformat() if (device and device.last_seen_at) else None,
         "home_loads": by_comp.get("home_loads"),
+        "water_heater": by_comp.get("water_heater"),
         "components": components,
     }
 
@@ -711,6 +712,59 @@ async def house_meter_samples(session: AsyncSession, start: datetime, end: datet
         if type(watts) in (int, float) and math.isfinite(watts) and watts >= 0:
             samples.append((received_at, float(watts)))
     return samples
+
+
+async def water_heater_day(
+    session: AsyncSession, device_id: str, topic: str | None, start: datetime, end: datetime, *, step_s: int = 300
+) -> list[dict[str, Any]]:
+    """Heater power and PV surplus (as if the heater were off) on a fixed grid. The switch reports on
+    change, so its last reading holds until the next one."""
+    bucket = func.floor(func.extract("epoch", TelemetrySample.source_timestamp) / step_s)
+    plant = {
+        int(b): (grid, batt, soc)
+        for b, grid, batt, soc in (await session.execute(
+            select(bucket, func.avg(TelemetrySample.grid_w), func.avg(TelemetrySample.battery_w), func.avg(TelemetrySample.soc))
+            .where(TelemetrySample.device_id == device_id, TelemetrySample.source_timestamp >= start,
+                   TelemetrySample.source_timestamp < end)
+            .group_by(bucket)
+        )).all()
+    }
+    readings: list[tuple[float, float]] = []
+    if topic:
+        rows = (await session.execute(
+            select(MqttMessage.received_at, MqttMessage.payload_json)
+            .where(MqttMessage.topic == topic, MqttMessage.schema_valid.is_(True),
+                   MqttMessage.received_at >= start - timedelta(hours=6), MqttMessage.received_at < end)
+            .order_by(MqttMessage.received_at, MqttMessage.id)
+        )).all()
+        for at, payload in rows:
+            watts, state = (payload or {}).get("power"), str((payload or {}).get("state") or "").upper()
+            if state == "OFF":
+                readings.append((at.timestamp(), 0.0))
+            elif type(watts) in (int, float) and math.isfinite(watts) and watts >= 0:
+                readings.append((at.timestamp(), float(watts)))
+    out = []
+    i, held = 0, None
+    for b in range(int(start.timestamp() // step_s), int(math.ceil(end.timestamp() / step_s))):
+        t0, t1 = b * step_s, min((b + 1) * step_s, end.timestamp())
+        while i < len(readings) and readings[i][0] <= t0:
+            held, i = readings[i][1], i + 1
+        area, known, at = 0.0, 0.0, float(t0)
+        while i < len(readings) and readings[i][0] < t1:
+            if held is not None:
+                area, known = area + held * (readings[i][0] - at), known + readings[i][0] - at
+            at, held, i = readings[i][0], readings[i][1], i + 1
+        if held is not None:
+            area, known = area + held * (t1 - at), known + t1 - at
+        heater = area / known if known > 0 else None
+        grid, batt, soc = plant.get(b, (None, None, None))
+        out.append({
+            "timestamp": datetime.fromtimestamp(t0, timezone.utc).isoformat(),
+            "heater_w": None if heater is None else round(heater, 1),
+            "surplus_w": None if grid is None or batt is None else round(-grid + batt + (heater or 0.0), 1),
+            "soc": None if soc is None else round(soc, 1),
+        })
+    return out
 
 
 async def power_balance_hour(session: AsyncSession, device_id: str) -> list[dict[str, Any]]:

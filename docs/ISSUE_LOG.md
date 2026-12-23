@@ -36,6 +36,11 @@
 - Retention settings change the real TimescaleDB policies. Telemetry retention cannot go below 8 days.
 - The live WebSocket reconnects by itself.
 
+## Added in 2.4.0
+
+- Water heater as a solar store: surplus rules in the collector, `Scaldabagno` page with its thresholds, heater in all three dashboards, two Telegram notifications.
+- Starts in shadow mode. Tested with a simulated plant and broker, not on the real switch.
+
 ## Current verification and closure criteria
 
 | ID | Current status and evidence | Remaining work and acceptance criteria |

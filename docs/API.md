@@ -22,10 +22,14 @@ Tutte le route sono versionate sotto `/api/v1/` e sono **strettamente in sola le
 - `GET /api/v1/battery`: stato batteria, limiti, provenienza esplicita (`measured`, `derived`, `configured`, `provisional`, `unavailable`), sessioni e riserve.
 - `GET /api/v1/reports`: riepilogo report giornaliero/settimanale/mensile/personalizzato.
 - `GET /api/v1/export?format=csv|json|pdf&scope=history|decisions|comparison|report`: esportazione file.
+- `GET /api/v1/settings/water-heater`: soglie dello scaldabagno in uso e valori iniziali.
+- `GET /api/v1/water-heater/day`: sole disponibile e assorbimento dello scaldabagno di oggi, media ogni 5 minuti.
 - `GET /metrics`: metriche Prometheus.
 
 ## Endpoint amministrativi Companion (Admin + CSRF)
 
 - `GET /api/v1/settings`: stato connessioni senza segreti (`password_configured: true/false`), retention e soglie.
 - `PATCH /api/v1/settings`: aggiorna soglia confronto, timezone, unità e preferenze UI.
+- `POST /api/v1/settings/water-heater`: salva modalità (`shadow` o `auto`), soglie, tempi, fascia oraria e topic dell'interruttore. Valori incoerenti restituiscono `422`.
+- `POST /api/v1/water-heater/command`: comando manuale a tempo, `{"action": "on|off|resume", "minutes": 5-1440}`. Lo esegue il collector via MQTT, anche in `shadow`.
 - `POST /api/v1/settings/test-connection?target=esp32|database`: test diagnostico in sola lettura.

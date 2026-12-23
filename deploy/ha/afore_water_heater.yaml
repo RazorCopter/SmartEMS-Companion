@@ -1,0 +1,73 @@
+# Scaldabagno pilotato dal Companion: package Home Assistant FACOLTATIVO.
+# Copialo in /config/packages/afore_water_heater.yaml e riavvia Home Assistant.
+#
+# 1. "Rete di sicurezza" serve a tutti: spegne lo scaldabagno se il Companion si ferma mentre è acceso.
+# 2. "Ponte" serve solo se l'interruttore NON è in Zigbee2MQTT: lo collega al Companion via MQTT.
+#    Con Zigbee2MQTT il Companion parla direttamente con l'interruttore: elimina le due automazioni "ponte".
+#
+# Prima di mettere il Companion in Automatico disattiva la vecchia automazione
+# "Gestione Scaldabagno con Radiazione Solare", altrimenti in due comandano lo stesso interruttore.
+#
+# Controlla i nomi delle entità: switch.pow_hotwater e sensor.pow_hotwater_{power,voltage,current}.
+
+automation:
+  - id: afore_water_heater_failsafe
+    alias: Afore Companion · Scaldabagno, rete di sicurezza
+    mode: single
+    triggers:
+      - trigger: mqtt
+        topic: afore/afore-ems/v1/companion/availability
+        payload: "offline"
+    actions:
+      - wait_for_trigger:
+          - trigger: mqtt
+            topic: afore/afore-ems/v1/companion/availability
+            payload: "online"
+        timeout: "00:10:00"
+        continue_on_timeout: true
+      - condition: template
+        value_template: "{{ wait.trigger is none }}"
+      - action: switch.turn_off
+        target:
+          entity_id: switch.pow_hotwater
+
+  - id: afore_water_heater_bridge_state
+    alias: Afore Companion · Scaldabagno, ponte stato
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id:
+          - switch.pow_hotwater
+          - sensor.pow_hotwater_power
+      - trigger: time_pattern
+        minutes: "/1"
+    conditions:
+      - condition: template
+        value_template: "{{ states('switch.pow_hotwater') in ['on', 'off'] }}"
+    actions:
+      - action: mqtt.publish
+        data:
+          topic: afore/afore-ems/v1/companion/water_heater/device
+          qos: 1
+          retain: true
+          payload: >-
+            {{ dict(
+              state=states('switch.pow_hotwater') | upper,
+              power=states('sensor.pow_hotwater_power') | float(none),
+              voltage=states('sensor.pow_hotwater_voltage') | float(none),
+              current=states('sensor.pow_hotwater_current') | float(none)
+            ) | to_json }}
+
+  - id: afore_water_heater_bridge_command
+    alias: Afore Companion · Scaldabagno, ponte comandi
+    mode: queued
+    triggers:
+      - trigger: mqtt
+        topic: afore/afore-ems/v1/companion/water_heater/device/set
+    conditions:
+      - condition: template
+        value_template: "{{ trigger.payload_json.state in ['ON', 'OFF'] }}"
+    actions:
+      - action: "switch.turn_{{ trigger.payload_json.state | lower }}"
+        target:
+          entity_id: switch.pow_hotwater

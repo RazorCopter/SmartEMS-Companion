@@ -20,6 +20,7 @@ from .esp_logs import esp_log_loop
 from .home_loads import HomeLoadsEnergy
 from .mqtt_publisher import companion_mqtt_publish_loop, load_effective_mqtt_config
 from .rest_client import Esp32ReadOnlyClient
+from .water_heater import Z2M_DEVICES_TOPIC, WaterHeater, water_heater_loop
 
 logging.basicConfig(
     level=logging.INFO,
@@ -65,6 +66,7 @@ async def mqtt_loop(
     home_loads = HomeLoadsEnergy()
     with contextlib.suppress(Exception):
         await home_loads.restore(session_factory, settings.device_id)
+    heater: WaterHeater | None = None
     while True:
         cfg = await load_effective_mqtt_config(session_factory, settings)
         if not cfg.enabled or not cfg.host:
@@ -84,6 +86,11 @@ async def mqtt_loop(
         engine.sem_prefix = sem
 
         home_loads_topic = f"{base}/{pub_prefix}/home_loads"
+        heater_bridge_topic = f"{base}/{pub_prefix}/water_heater/device"
+        if heater is None or heater.bridge_topic != heater_bridge_topic:
+            heater = WaterHeater(settings.timezone, heater_bridge_topic)
+            with contextlib.suppress(Exception):
+                await heater.restore(session_factory, settings.device_id)
         topics = [
             (f"{base}/availability", 1),
             (f"{base}/telemetry", 0),
@@ -145,10 +152,16 @@ async def mqtt_loop(
                     else None
                 )
 
+                heater_task = asyncio.create_task(water_heater_loop(client, heater, engine, session_factory))
+
                 async def _consume_messages() -> None:
                     async for message in client.messages:
                         topic_str = str(message.topic)
                         raw_bytes = bytes(message.payload)
+                        is_heater = heater.on_message(topic_str, raw_bytes, datetime.now(tz=timezone.utc))
+                        if not is_heater and (topic_str == Z2M_DEVICES_TOPIC or topic_str.endswith("/availability")
+                                              and topic_str != f"{base}/availability"):
+                            continue
                         if topic_str == home_loads_topic:
                             try:
                                 parsed = json.loads(raw_bytes.decode("utf-8", errors="ignore"))
@@ -196,10 +209,11 @@ async def mqtt_loop(
                             if exc is not None:
                                 raise exc
                 finally:
-                    if pub_task is not None:
-                        pub_task.cancel()
-                        with contextlib.suppress(asyncio.CancelledError):
-                            await pub_task
+                    for task in (heater_task, pub_task):
+                        if task is not None:
+                            task.cancel()
+                            with contextlib.suppress(asyncio.CancelledError, Exception):
+                                await task
         except asyncio.CancelledError:
             raise
         except Exception as exc:

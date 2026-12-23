@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 from contextlib import ExitStack, asynccontextmanager, suppress
 import csv
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import io
 import json
 import logging
@@ -45,6 +45,7 @@ from energy_domain.notifications import (
 
 from companion_db.models import CompanionSetting, Device, EmsDecision, EmsEvent, SystemHealth
 from energy_domain import SecretRedactingFilter
+from energy_domain.water_heater import OVERRIDE_KEY, SETTINGS_KEY, WaterHeaterConfig, load_config
 
 from .auth import (
     CSRF_COOKIE_NAME,
@@ -84,6 +85,7 @@ from .queries import (
     query_energy_kpi,
     query_history,
     resolve_window,
+    water_heater_day,
 )
 
 logging.basicConfig(
@@ -1401,6 +1403,71 @@ async def update_home_loads_settings(
         row.value_json = value_json
     await session.commit()
     return {"ok": True, "items": cleaned}
+
+
+async def _store_setting(session: AsyncSession, key: str, value: dict[str, Any]) -> None:
+    row = await session.get(CompanionSetting, key)
+    if row is None:
+        session.add(CompanionSetting(key=key, value_json=value))
+    else:
+        row.value_json = value
+    await session.commit()
+
+
+@app.get("/api/v1/settings/water-heater")
+async def get_water_heater_settings(
+    _user: SessionInfo = Depends(require_viewer),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    row = await session.get(CompanionSetting, SETTINGS_KEY)
+    return {"config": load_config(row.value_json if row else None).model_dump(), "defaults": WaterHeaterConfig().model_dump()}
+
+
+@app.post("/api/v1/settings/water-heater")
+async def update_water_heater_settings(
+    body: WaterHeaterConfig,
+    _admin: SessionInfo = Depends(require_admin_csrf),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    await _store_setting(session, SETTINGS_KEY, body.model_dump())
+    return {"ok": True, "config": body.model_dump()}
+
+
+class WaterHeaterCommandRequest(BaseModel):
+    action: Literal["on", "off", "resume"]
+    minutes: int = Field(default=60, ge=5, le=1440)
+
+
+@app.post("/api/v1/water-heater/command")
+async def command_water_heater(
+    body: WaterHeaterCommandRequest,
+    _admin: SessionInfo = Depends(require_admin_csrf),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Timed manual command. The collector, which holds the MQTT connection, applies it within seconds."""
+    value: dict[str, Any] = {}
+    if body.action != "resume":
+        until = datetime.now(timezone.utc) + timedelta(minutes=body.minutes)
+        value = {"on": body.action == "on", "until": until.isoformat()}
+    await _store_setting(session, OVERRIDE_KEY, value)
+    return {"ok": True, "override": value or None}
+
+
+@app.get("/api/v1/water-heater/day")
+async def water_heater_day_series(
+    request: Request,
+    _user: SessionInfo = Depends(require_viewer),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    cfg: ApiSettings = request.app.state.settings
+    start, _, _ = resolve_window("today", tz_name=cfg.companion_timezone)
+    status = await session.execute(
+        select(SystemHealth.detail_json).where(
+            SystemHealth.device_id == cfg.device_id, SystemHealth.component == "water_heater"
+        )
+    )
+    topic = (status.scalar_one_or_none() or {}).get("topic")
+    return {"series": await water_heater_day(session, cfg.device_id, topic, start, datetime.now(timezone.utc))}
 
 
 class EnergyTariffsRequest(BaseModel):

@@ -40,7 +40,9 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     let msg = `HTTP ${res.status}`;
     try {
       const payload = await res.json();
-      msg = payload.detail || msg;
+      msg = Array.isArray(payload.detail)
+        ? payload.detail.map((d: { msg?: string }) => String(d.msg ?? "").replace(/^Value error, /, "")).join(". ")
+        : payload.detail || msg;
     } catch {
       // keep status text
     }

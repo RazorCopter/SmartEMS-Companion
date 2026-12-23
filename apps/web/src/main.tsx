@@ -5,6 +5,7 @@ import "./styles/tokens.css";
 import "./styles/app.css";
 import "./themes/emerald/overview.css";
 import "./themes/emerald/dashboards.css";
+import "./themes/emerald/waterHeater.css";
 import { App } from "./App";
 
 const queryClient = new QueryClient({

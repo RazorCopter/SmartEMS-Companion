@@ -16,6 +16,19 @@
 | `afore/afore-ems/v1/input/#` & `forecast/solar` | Evento / 5 min | `external_inputs` | `forecast_solar`, `forecast_ratio`, `weather`, `load_profile`, `heartbeat` |
 | `afore/afore-ems/v1/sem/#` | 30 s / cambio stato | `external_inputs`, `sem_comparisons` | Topic dedicato prodotto da HA (`deploy/ha/afore_companion_sem.yaml`) |
 
+| `zigbee2mqtt/bridge/devices` | Retained | nessuna | Elenco dispositivi: serve a trovare l'interruttore dello scaldabagno |
+| `<interruttore scaldabagno>` | A ogni variazione | `mqtt_messages`, `system_health` (`water_heater`), `ems_events` | `state`, `power`, `voltage`, `current` |
+
+## Scaldabagno come accumulo solare
+
+Il collector parla direttamente con l'interruttore: niente cloud e niente Home Assistant.
+
+- **Topic**: quello scelto nella pagina Scaldabagno. Se è vuoto, il primo dispositivo Zigbee2MQTT con `state` e `power` il cui nome contiene hotwater, scaldabagno, boiler o velis. Altrimenti il ponte `afore/afore-ems/v1/companion/water_heater/device`.
+- **Comandi**: `<topic>/set` con `{"state":"ON"}` o `{"state":"OFF"}`. Vale solo se l'interruttore conferma il nuovo stato; dopo 3 tentativi parte un avviso e si riprova ogni 5 minuti.
+- **Sole disponibile** = immissione in rete + carica batteria + consumo dello scaldabagno. Non dipende quindi dal fatto che sia acceso.
+- **Senza telemetria** non accende; se è acceso in Automatico, spegne dopo 3 minuti.
+- **Se si ferma il Companion** lo stato resta quello che era: il package facoltativo `deploy/ha/afore_water_heater.yaml` spegne dopo 10 minuti. Lo stesso file contiene il ponte per interruttori non Zigbee2MQTT.
+
 ## Integrazione Home Assistant per Confronto SEM
 
 Installare `deploy/ha/afore_companion_sem.yaml` in `/config/packages/` su Home Assistant per pubblicare lo snapshot SEM (`sensor.sem_decisione_prevista`, `sensor.sem_corrente_calcolata`, `select.solarman_modalita_ems`) su `afore/afore-ems/v1/sem/snapshot`.

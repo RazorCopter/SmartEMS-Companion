@@ -1,4 +1,4 @@
-import { useMemo, useState, type CSSProperties, type PointerEvent } from "react";
+import { useMemo, useState, type PointerEvent } from "react";
 import { BatteryMedium, Flame, Home, Sun, UtilityPole, type LucideIcon } from "lucide-react";
 import { dayPeak, daySegments, niceStep, strategyBands, type DayPoint } from "../../lib/dayProfile";
 import { strategyLabel } from "../../lib/format";
@@ -167,8 +167,10 @@ export function ReactorDial({ telemetry, flow, points, nowHour, plan, reservePct
   const hubEdge = 88 / zoom;
   const far = 141 / zoom;
   const batteryFar = 135 / zoom;
-  const drawing = points.length > 0 && drawnReplay !== replay;
-  const nowTurn = { "--dx-now": `${(nowHour / 24) * 360}deg`, "--dx-rest": 1 - nowHour / 24 } as CSSProperties;
+  // The radar starts over from midnight together with the drawing of the day, which follows its beam.
+  const hasDay = points.length > 0;
+  const drawing = hasDay && drawnReplay !== replay;
+  const sweepRun = `${replay}-${hasDay}`;
   const track = { pulse: live ? replay : null, glowFilterId: GLOW, deadband: FLOW_DEADBAND_W };
   const markers = [
     { key: "soc", r: soc != null ? socRadius(soc) : null, color: "var(--battery-color)", size: 6, title: `SOC adesso ${withUnit(soc, "%")}` },
@@ -220,7 +222,6 @@ export function ReactorDial({ telemetry, flow, points, nowHour, plan, reservePct
                   stroke="white"
                   strokeWidth="184"
                   className="dx-day-reveal"
-                  style={nowTurn}
                   onAnimationEnd={() => setDrawnReplay(replay)}
                 />
               </mask>
@@ -292,12 +293,6 @@ export function ReactorDial({ telemetry, flow, points, nowHour, plan, reservePct
               </g>
             );
           })}
-          {drawing && (
-            <g key={replay} className="dx-day-head" style={nowTurn} aria-hidden="true">
-              <path d={ray(230, 414, 0)} stroke="var(--accent-teal)" strokeOpacity=".3" strokeWidth="14" />
-              <path d={ray(230, 414, 0)} stroke="white" strokeWidth="2.5" />
-            </g>
-          )}
           {near && <path d={ray(230, 425, near.hour + BUCKET_HOURS / 2)} stroke="var(--accent-teal)" strokeWidth="2" />}
 
           {/* Core */}
@@ -405,7 +400,7 @@ export function ReactorDial({ telemetry, flow, points, nowHour, plan, reservePct
           )}
           <Node x={C} y={C + NODE} icon={BatteryMedium} color="var(--battery-color)" value={split(batt, true)} note={soc != null ? `${Math.round(soc)}%` : undefined} compact={compact} />
         </svg>
-        {live && <div className="dx-sweep" style={{ width: compact ? "86.9%" : "89.1%" }} aria-hidden="true" />}
+        {live && <div key={sweepRun} className={hasDay ? "dx-sweep dx-sweep-open" : "dx-sweep"} style={{ width: compact ? "86.9%" : "89.1%" }} aria-hidden="true" />}
       </div>
       <p className="dx-dial-readout mono">
         {near ? (

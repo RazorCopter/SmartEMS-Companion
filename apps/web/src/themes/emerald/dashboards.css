@@ -178,28 +178,49 @@
 @keyframes dx-flow { to { stroke-dashoffset: -40; } }
 @keyframes dx-spin { to { transform: rotate(360deg); } }
 
-/* Reactor dial, the day in motion. The sweep is an HTML layer: it turns without repainting the drawing. */
+/* Reactor dial, the day in motion. One radar beam: its first turn, fast and bright, draws the day behind it;
+   then the same beam slows down and keeps scanning. It is an HTML layer, so it turns without repainting the drawing. */
 .dx-sweep {
+  --dx-beam: var(--accent-teal);
+  --dx-beam-core: color-mix(in srgb, var(--accent-teal) 25%, var(--text-primary));
   position: absolute;
   inset: 0;
   margin: auto;
   aspect-ratio: 1;
   border-radius: 50%;
+  overflow: hidden;
   pointer-events: none;
-  background: conic-gradient(from 0deg, transparent 0 84%, color-mix(in srgb, var(--accent-teal) 4%, transparent) 90%, color-mix(in srgb, var(--accent-teal) 22%, transparent) 99.7%, color-mix(in srgb, var(--accent-teal) 75%, transparent) 99.8% 100%);
+  background: conic-gradient(
+    transparent 0 62%,
+    color-mix(in srgb, var(--dx-beam) 3%, transparent) 74%,
+    color-mix(in srgb, var(--dx-beam) 11%, transparent) 87%,
+    color-mix(in srgb, var(--dx-beam) 20%, transparent) 95%,
+    color-mix(in srgb, var(--dx-beam) 38%, transparent) 99.4%,
+    var(--dx-beam) 99.75%,
+    var(--dx-beam-core) 99.9% 100%
+  );
   -webkit-mask: radial-gradient(closest-side, transparent 57.5%, #000 58%);
   mask: radial-gradient(closest-side, transparent 57.5%, #000 58%);
-  will-change: transform;
+  opacity: .5;
+  will-change: transform, opacity;
   animation: dx-spin 14s linear infinite;
 }
-.dx-day-reveal { stroke-dasharray: 1 1; animation: dx-day-reveal 1.9s cubic-bezier(.45, 0, .2, 1); }
-.dx-day-head { transform-origin: 460px 460px; opacity: 0; animation: dx-day-head 1.9s cubic-bezier(.45, 0, .2, 1), dx-day-head-fade 1.9s linear; }
+/* Filaments of energy in the trail, and the glow right behind the beam */
+.dx-sweep::before, .dx-sweep::after { content: ""; position: absolute; inset: 0; border-radius: 50%; }
+.dx-sweep::before {
+  background: repeating-radial-gradient(closest-side, transparent 0 1.7%, color-mix(in srgb, var(--dx-beam) 55%, transparent) 1.95% 2.1%, transparent 2.35% 2.6%);
+  -webkit-mask: conic-gradient(transparent 0 72%, rgb(0 0 0 / .25) 88%, #000 99.8%);
+  mask: conic-gradient(transparent 0 72%, rgb(0 0 0 / .25) 88%, #000 99.8%);
+}
+.dx-sweep::after { background: conic-gradient(transparent 0 97.6%, color-mix(in srgb, var(--dx-beam) 85%, transparent) 99.8% 100%); filter: blur(5px); }
+/* The first turn ends at the speed of the scan (360deg in 14s), so the beam never jerks */
+.dx-sweep-open { animation: dx-spin 3.4s cubic-bezier(.3, .25, .6, .903), dx-spin 14s linear 3.4s infinite, dx-sweep-settle 5s ease-in-out; }
+.dx-day-reveal { stroke-dasharray: 1 1; animation: dx-day-reveal 3.4s cubic-bezier(.3, .25, .6, .903); }
 .dx-comet path { stroke-dashoffset: 8; animation: dx-comet 6s cubic-bezier(.4, 0, .7, 1) infinite; }
 .dx-ping { fill: none; stroke: currentColor; stroke-width: 2; opacity: 0; animation: dx-ping 1.8s ease-out; }
 .dx-plan-march { animation: dx-plan-march 1.8s linear infinite; }
-@keyframes dx-day-reveal { from { stroke-dashoffset: 1; } to { stroke-dashoffset: var(--dx-rest); } }
-@keyframes dx-day-head { from { transform: rotate(0deg); } to { transform: rotate(var(--dx-now)); } }
-@keyframes dx-day-head-fade { from, 80% { opacity: 1; } to { opacity: 0; } }
+@keyframes dx-day-reveal { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes dx-sweep-settle { from, 60% { opacity: 1; } }
 @keyframes dx-comet { from { stroke-dashoffset: 8; } 75%, to { stroke-dashoffset: -101; } }
 @keyframes dx-ping { from { opacity: .95; transform: scale(1); } to { opacity: 0; transform: scale(4.2); } }
 @keyframes dx-plan-march { to { stroke-dashoffset: -18; } }
@@ -236,10 +257,10 @@
 /* Old data: dimmed and still */
 .dx-stale :is(.dx-readout, .dx-cell dd, .dx-meta), .dx-dial.dx-stale svg, .dx-schematic.dx-stale .dx-sheet > svg { opacity: .55; }
 .dx-stale :is(.dx-flow, .dx-spin, .dx-plan-march) { animation: none; }
-:root[data-motion="reduced"] :is(.dx-flow, .dx-data, .dx-spin, .dx-plan-march, .dx-day-reveal, .dx-day-head) { animation: none; }
+:root[data-motion="reduced"] :is(.dx-flow, .dx-data, .dx-spin, .dx-plan-march, .dx-day-reveal) { animation: none; }
 :root[data-motion="reduced"] :is(.dx-sweep, .dx-comet, .dx-ping, .dx-dial g.flow-motion) { display: none; }
 @media (prefers-reduced-motion: reduce) {
-  .dx-flow, .dx-data, .dx-spin, .dx-plan-march, .dx-day-reveal, .dx-day-head { animation: none; }
+  .dx-flow, .dx-data, .dx-spin, .dx-plan-march, .dx-day-reveal { animation: none; }
   .dx-sweep, .dx-comet, .dx-ping, .dx-dial g.flow-motion { display: none; }
 }
 

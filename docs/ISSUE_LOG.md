@@ -36,6 +36,10 @@
 - Retention settings change the real TimescaleDB policies. Telemetry retention cannot go below 8 days.
 - The live WebSocket reconnects by itself.
 
+## Fixed in 2.5.1
+
+- `Reattore`: each update that arrived during the opening left a copy of the moving line on the dial (two sibling elements shared a React key). The opening is now one radar beam with a trail: its first turn draws the day, then it slows down and keeps scanning.
+
 ## Added in 2.5.0
 
 - Holiday mode for the water heater: no heating from the first day away until the day of return.

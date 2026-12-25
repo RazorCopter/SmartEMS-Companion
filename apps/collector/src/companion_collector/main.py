@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from energy_domain import SecretRedactingFilter, SemComparisonThresholds
 from .config import CollectorSettings
 from .ingestor import IngestionEngine
+from .bms_calibration import bms_calibration_loop
 from .esp_logs import esp_log_loop
 from .home_loads import HomeLoadsEnergy
 from .mqtt_publisher import companion_mqtt_publish_loop, load_effective_mqtt_config
@@ -331,7 +332,8 @@ async def main() -> None:
             logger.info("Waiting for database (%d/15): %s", attempt, exc)
             await asyncio.sleep(2.0)
 
-    tasks = [mqtt_loop(settings, engine, session_factory), esp32_rest_loop(settings, engine)]
+    tasks = [mqtt_loop(settings, engine, session_factory), esp32_rest_loop(settings, engine),
+             bms_calibration_loop(session_factory, settings.device_id)]
     if settings.esp32_enabled:
         log_client = Esp32ReadOnlyClient(settings.esp32_url, settings.esp32_username, settings.esp32_password)
         tasks.append(esp_log_loop(log_client))

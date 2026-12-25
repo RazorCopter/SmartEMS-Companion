@@ -1664,6 +1664,16 @@ async def query_battery_summary(
         )
     ).scalars().all()
 
+    # Not limited to the chosen range: they are rare and one can start the evening before.
+    calibration_events = (
+        await session.execute(
+            select(EmsEvent)
+            .where(EmsEvent.device_id == device_id, EmsEvent.event_type == "BMS_CALIBRATION")
+            .order_by(desc(EmsEvent.occurred_at))
+            .limit(10)
+        )
+    ).scalars().all()
+
     cfg_json = cfg.config_json if cfg else {}
     last_tel_mqtt = (
         await session.execute(
@@ -1734,6 +1744,10 @@ async def query_battery_summary(
                 "duration_s": s.duration_s,
             }
             for s in sessions
+        ],
+        "calibration_events": [
+            {"id": ev.id, "occurred_at": ev.occurred_at.isoformat(), "title": ev.title, "detail": ev.detail}
+            for ev in calibration_events
         ],
         "reserve_events": [
             {

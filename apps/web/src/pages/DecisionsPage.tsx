@@ -562,7 +562,7 @@ export function DecisionsPage() {
                                   </td>
                                   <td data-label="Tipo">
                                     <span className={`badge ${ev.severity === "warning" || ev.severity === "error" ? "safety" : "simulated"}`}>
-                                      {ev.event_type}
+                                      {ev.event_type === "BMS_CALIBRATION" ? "CALIBRAZIONE BMS" : ev.event_type}
                                     </span>
                                   </td>
                                   <td data-label="Dettaglio">

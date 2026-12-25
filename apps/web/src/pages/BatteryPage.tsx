@@ -175,6 +175,22 @@ export function BatteryPage() {
           )}
         </article>
       </section>
+
+      <section className="card">
+        <div className="card-header"><h2 className="card-title">Calibrazioni BMS</h2></div>
+        {(data.calibration_events ?? []).length === 0 ? (
+          <p className="card-sub">Nessuna calibrazione del BMS rilevata.</p>
+        ) : (
+          (data.calibration_events ?? []).map((ev: any) => (
+            <div key={ev.id} className="kv-row" title={ev.detail ?? undefined}>
+              <span className="kv-label">
+                {new Date(ev.occurred_at).toLocaleString("it-IT", { timeZone: "Europe/Rome", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })}
+              </span>
+              <span className="kv-val">{ev.title.replace("Calibrazione BMS: ", "")}</span>
+            </div>
+          ))
+        )}
+      </section>
     </>
   );
 }

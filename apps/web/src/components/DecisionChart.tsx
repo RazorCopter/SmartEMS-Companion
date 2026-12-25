@@ -22,10 +22,13 @@ type Point = Record<Field, number | null> & Partial<Record<`${Field}_min` | `${F
   soc: number | null; strategy: string; reason: string; safety_reason: string;
 };
 type Series = { start: string; end: string; step: number; points: Point[] };
+const CALIBRATION = "Calibrazione BMS";
+
 type Props = {
   params: string;
   intervals: { started_at: string; ended_at: string | null; strategy: string }[];
   colors: Record<string, { bg: string }>;
+  calibrations: { ms: number; title: string }[];
   onZoom: (range: [number, number]) => void;
   onReset?: () => void;
   onSelect: (id: string) => void;
@@ -39,7 +42,7 @@ const value = (n: number | null | undefined) => n == null ? "N/D" : number.forma
 const reason = (code: string) => code === "MIXED" ? "Più motivi" : reasonLabel(code);
 const wrapText = (text: string) => text.replace(/(.{1,35})(?: +|$)/g, "$1\n").trim();
 
-export function DecisionChart({ params, intervals, colors, onZoom, onReset, onSelect }: Props) {
+export function DecisionChart({ params, intervals, colors, calibrations, onZoom, onReset, onSelect }: Props) {
   const { chartPalette: palette } = useTheme();
   const [selection, setSelection] = useState<[number, number] | null>(null);
   const selected = useRef<Record<string, boolean>>({ "Envelope Max": false, "Envelope Min": false });
@@ -93,9 +96,19 @@ export function DecisionChart({ params, intervals, colors, onZoom, onReset, onSe
       series.push({ name, type: "line", data: peaks, showSymbol: false, silent: true,
         tooltip: { show: false }, lineStyle: { color, width: 1, opacity: .55 }, itemStyle: { color } });
     }
+    // Always set, also when empty: the chart merges options and would keep the old lines.
+    series.push({
+      name: CALIBRATION, type: "line", data: [], itemStyle: { color: palette.soc },
+      markLine: {
+        silent: true, symbol: "none", animation: false,
+        lineStyle: { color: palette.soc, width: 1.5, type: "dashed" },
+        label: { position: "insideEndTop", color: palette.soc, fontSize: 11, fontWeight: 700 },
+        data: calibrations.map(c => ({ xAxis: c.ms, label: { formatter: c.title.replace(`${CALIBRATION}: `, "") } })),
+      },
+    });
     return {
       animation: false,
-      legend: { type: "scroll", data: channels.map(c => c[1]), selected: selected.current,
+      legend: { type: "scroll", data: [...channels.map(c => c[1]), ...(calibrations.length ? [CALIBRATION] : [])], selected: selected.current,
         textStyle: { color: palette.textSecondary, fontSize: 11 } },
       grid: { top: 48, bottom: 72, left: 8, right: 16, containLabel: true },
       xAxis: { type: "time", min: Date.parse(data.start), max: Date.parse(data.end),
@@ -131,7 +144,7 @@ export function DecisionChart({ params, intervals, colors, onZoom, onReset, onSe
       },
       series,
     };
-  }, [data, palette, intervals, colors]);
+  }, [data, palette, intervals, colors, calibrations]);
 
   const step = data?.step ?? 1;
   const zoomTarget = selection ?? (data && step > 1

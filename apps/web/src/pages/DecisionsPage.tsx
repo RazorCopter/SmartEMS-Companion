@@ -151,6 +151,10 @@ export function DecisionsPage() {
     })),
   ], [evQuery.data, decQuery.data]);
 
+  const calibrations = useMemo(() => (evQuery.data?.events ?? [])
+    .filter((ev: any) => ev.event_type === "BMS_CALIBRATION")
+    .map((ev: any) => ({ ms: Date.parse(ev.occurred_at), title: String(ev.title) })), [evQuery.data]);
+
   const activeDetail = detailQuery.data;
 
   return (
@@ -249,7 +253,7 @@ export function DecisionsPage() {
       )}
 
       <DecisionChart key={decisionParams} params={decisionParams} intervals={intervals}
-        colors={STRATEGY_COLORS} onZoom={setZoom} onSelect={setSelectedId}
+        colors={STRATEGY_COLORS} calibrations={calibrations} onZoom={setZoom} onSelect={setSelectedId}
         onReset={zoom ? () => setZoom(null) : undefined} />
 
       <section className="grid-2">

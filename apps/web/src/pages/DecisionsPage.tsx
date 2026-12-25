@@ -2,9 +2,11 @@ import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { DecisionChart } from "../components/DecisionChart";
+import { StrategyTimeline } from "../components/StrategyTimeline";
 import { ChevronDown, X } from "lucide-react";
 import { apiFetch, rangeQuery } from "../lib/api";
 import { fmtTime, fmtWatts, reasonLabel, strategyLabel, type TimeRange } from "../lib/format";
+import { mergeStrategyIntervals, type CompactInterval, type TimelineEvent, type View } from "../lib/strategyTimeline";
 import { PageHeader } from "../components/shared/PageHeader";
 
 const STRATEGY_COLORS: Record<string, { bg: string; fg: string; ring: string }> = {
@@ -25,37 +27,6 @@ const DECISION_RANGES = [
   ["7d", "7g"],
   ["custom", "Custom"],
 ] as const;
-
-interface CompactInterval {
-  id: string;
-  strategy: string;
-  started_at: string;
-  ended_at: string;
-  duration_s: number;
-  decision_count: number;
-  clipped?: boolean;
-}
-
-function fmtDurHm(seconds: number): string {
-  if (seconds < 60) return `${Math.max(0, Math.round(seconds))} s`;
-  const mins = Math.round(seconds / 60);
-  if (mins < 60) return `${mins} min`;
-  const h = Math.floor(mins / 60);
-  const m = mins % 60;
-  return m > 0 ? `${h}h ${m}m` : `${h}h`;
-}
-
-function fmtClockHm(iso: string): string {
-  try {
-    return new Date(iso).toLocaleTimeString("it-IT", {
-      timeZone: "Europe/Rome",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  } catch {
-    return "--:--";
-  }
-}
 
 function fmtDateTimeShort(iso: string): string {
   try {
@@ -96,16 +67,6 @@ function fmtDayLabel(dayKey: string): string {
   return itDate;
 }
 
-function fmtDayBadge(dayKey: string): string {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dayKey)) return dayKey;
-  const nowKey = fmtDayKey(new Date().toISOString());
-  const yestKey = fmtDayKey(new Date(Date.now() - 86_400_000).toISOString());
-  const [, m, d] = dayKey.split("-");
-  if (dayKey === nowKey) return `Oggi · ${d}/${m}`;
-  if (dayKey === yestKey) return `Ieri · ${d}/${m}`;
-  return `${d}/${m}`;
-}
-
 const NOISY_SAFETY_EVENT_TYPES = new Set(["POWER_LIMIT", "SOC_LIMIT", "SOC_CEILING"]);
 
 function isFalseHistoricalPowerLimit(ev: any): boolean {
@@ -116,32 +77,6 @@ function isFalseHistoricalPowerLimit(ev: any): boolean {
   const cand = Number(m[1]);
   const lim = Number(m[2]);
   return Number.isFinite(cand) && Number.isFinite(lim) && Math.abs(cand - lim) < 5;
-}
-
-function mergeStrategyIntervals(raw: any[]): CompactInterval[] {
-  const phases: CompactInterval[] = [];
-  for (const interval of [...raw].sort((a, b) => Date.parse(a.started_at) - Date.parse(b.started_at))) {
-    const previous = phases[phases.length - 1];
-    if (previous?.strategy === interval.strategy) {
-      if (Date.parse(interval.ended_at) > Date.parse(previous.ended_at)) {
-        previous.ended_at = interval.ended_at;
-      }
-      previous.duration_s = (Date.parse(previous.ended_at) - Date.parse(previous.started_at)) / 1000;
-      previous.decision_count += interval.decision_count;
-      previous.clipped ||= interval.clipped;
-    } else {
-      phases.push({
-        id: String(interval.id),
-        strategy: interval.strategy,
-        started_at: interval.started_at,
-        ended_at: interval.ended_at,
-        duration_s: interval.duration_s,
-        decision_count: interval.decision_count,
-        clipped: interval.clipped,
-      });
-    }
-  }
-  return phases;
 }
 
 export function DecisionsPage() {
@@ -199,9 +134,22 @@ export function DecisionsPage() {
     () => mergeStrategyIntervals(intervals),
     [intervals],
   );
+  const timelineBounds = useMemo<View | null>(() => {
+    const start = Date.parse(decQuery.data?.start ?? timelineSteps[0]?.started_at);
+    const end = Date.parse(decQuery.data?.end ?? timelineSteps[timelineSteps.length - 1]?.ended_at);
+    return end > start ? [start, end] : null;
+  }, [decQuery.data, timelineSteps]);
   const events: any[] = evQuery.data?.events ?? [];
-  const nativeTransitions: { occurred_at: string; delegated: boolean }[] =
-    decQuery.data?.native_transitions ?? [];
+  const timelineEvents = useMemo<TimelineEvent[]>(() => [
+    ...(evQuery.data?.events ?? [])
+      .filter((ev: any) => ev.event_type !== "STRATEGY_CHANGE" && !isFalseHistoricalPowerLimit(ev))
+      .map((ev: any) => ({ id: `ev-${ev.id}`, ms: Date.parse(ev.occurred_at), title: ev.title, detail: ev.detail, severity: ev.severity })),
+    ...(decQuery.data?.native_transitions ?? []).map((ev: { occurred_at: string; delegated: boolean }) => ({
+      id: `native-${ev.occurred_at}`, ms: Date.parse(ev.occurred_at),
+      title: ev.delegated ? "Nativo" : "Controllo EMS",
+      detail: ev.delegated ? "Gestione delegata all’inverter" : "Controllo ripreso dall’EMS",
+    })),
+  ], [evQuery.data, decQuery.data]);
 
   const activeDetail = detailQuery.data;
 
@@ -290,138 +238,15 @@ export function DecisionsPage() {
         </form>
       )}
 
-      <section className="card">
-        <div className="card-header">
-          <div>
-            <h2 className="card-title">Timeline Strategie</h2>
-            <p className="card-sub">
-              {timelineSteps.length === 2 ? "1 cambio" : Math.max(0, timelineSteps.length - 1) + " cambi"} di strategia · Seleziona una fase per ingrandire
-            </p>
-          </div>
-        </div>
-        {timelineSteps.length === 0 ? (
-          <p className="card-sub">Nessun intervallo registrato nella finestra selezionata.</p>
-        ) : (
-          <div className="st-timeline-scroll" role="list" aria-label="Timeline strategie EMS">
-            <div className="st-timeline-track">
-              {timelineSteps.map((iv, idx) => {
-                const col = STRATEGY_COLORS[iv.strategy] ?? STRATEGY_COLORS.NATIVE_INVERTER;
-                const isTop = idx % 2 === 1;
-                const isLast = idx === timelineSteps.length - 1;
-                const startHm = fmtClockHm(iv.started_at);
-                const endHm = fmtClockHm(iv.ended_at);
-                const startDayKey = fmtDayKey(iv.started_at);
-                const endDayKey = fmtDayKey(iv.ended_at);
-                const prevDayKey = idx > 0 ? fmtDayKey(timelineSteps[idx - 1].started_at) : null;
-                const isNewDay = idx === 0 || prevDayKey !== startDayKey;
-                const startDayBadge = fmtDayBadge(startDayKey);
-                const endDayBadge = fmtDayBadge(endDayKey);
-                const nodeKey = `${iv.id}-${idx}`;
-                const startMs = Date.parse(iv.started_at);
-                const endMs = isLast ? Infinity : Date.parse(timelineSteps[idx + 1].started_at);
-                const belongsToPhase = (time: string) => {
-                  const ms = Date.parse(time);
-                  return (idx === 0 || ms >= startMs) && ms < endMs;
-                };
-                const nodeEvents = events
-                  .filter((ev) => ev.event_type !== "STRATEGY_CHANGE" &&
-                    !isFalseHistoricalPowerLimit(ev) && belongsToPhase(ev.occurred_at))
-                  .sort((a, b) => Date.parse(a.occurred_at) - Date.parse(b.occurred_at));
-                const nativeEvents = nativeTransitions.filter((ev) => belongsToPhase(ev.occurred_at));
-                const markers = (
-                  <>
-                    {nodeEvents.length > 0 && (
-                      <details className="st-marker">
-                        <summary>{nodeEvents.length} {nodeEvents.length === 1 ? "evento" : "eventi"}</summary>
-                        <ul>
-                          {nodeEvents.map((ev) => (
-                            <li key={ev.id}>
-                              <strong>{fmtDateTimeShort(ev.occurred_at)} · {ev.title}</strong>
-                              {ev.detail && <div>{ev.detail}</div>}
-                            </li>
-                          ))}
-                        </ul>
-                      </details>
-                    )}
-                    {nativeEvents.length > 0 && (
-                      <details className="st-marker">
-                        <summary>{fmtClockHm(nativeEvents[nativeEvents.length - 1].occurred_at)} · {nativeEvents[nativeEvents.length - 1].delegated ? "Nativo" : "Controllo EMS"}</summary>
-                        <ul>
-                          {nativeEvents.map((ev) => (
-                            <li key={ev.occurred_at}>
-                              <strong>{fmtDateTimeShort(ev.occurred_at)}</strong>
-                              <div>{ev.delegated ? "Gestione delegata all’inverter" : "Controllo ripreso dall’EMS"}</div>
-                            </li>
-                          ))}
-                        </ul>
-                      </details>
-                    )}
-                  </>
-                );
-
-                const cardBody = (
-                  <button type="button" className="st-card" style={{ textAlign: "left", cursor: "pointer", color: "inherit", font: "inherit" }}
-                    title="Ingrandisci questo intervallo" disabled={!iv.ended_at || Date.parse(iv.ended_at) <= startMs}
-                    onClick={() => setZoom([startMs, Date.parse(iv.ended_at)])}>
-                    <div className="st-time-row">
-                      <span className="st-time mono">{startHm}</span>
-                      <span className={`st-day-pill mono ${isNewDay ? "new-day" : ""}`}>{startDayBadge}</span>
-                    </div>
-                    <div className="st-title">{idx === 0 && "Strategia iniziale · "}{strategyLabel(iv.strategy)}</div>
-                    <div className="st-meta">
-                      <span>{fmtDurHm(iv.duration_s)}</span>
-                      <span>·</span>
-                      <span className="mono">
-                        {startHm}–{endDayKey !== startDayKey ? `${endDayBadge} ${endHm}` : endHm}
-                      </span>
-                    </div>
-                    <div className="st-sub">
-                      {iv.clipped ? "Intervallo parziale" : iv.decision_count.toLocaleString("it-IT") + " decisioni"}
-                    </div>
-                  </button>
-                );
-
-                return (
-                  <div
-                    key={nodeKey}
-                    className={`st-node ${isTop ? "st-node-top" : "st-node-bottom"} ${isLast && idx > 0 ? "st-node-active" : ""}`}
-                    role="listitem"
-                    style={{ ["--st-color" as string]: idx === 0 ? "var(--text-secondary)" : col.ring, ["--st-fg" as string]: idx === 0 ? "var(--text-secondary)" : col.fg }}
-                  >
-                    <div className="st-slot st-slot-top">
-                      {isTop ? cardBody : markers}
-                    </div>
-
-                    <div className="st-rail-cell">
-                      <span
-                        className="st-rail-seg st-rail-left"
-                        style={{
-                          background: idx === 0
-                            ? "rgba(148, 163, 184, 0.25)"
-                            : (STRATEGY_COLORS[timelineSteps[idx - 1].strategy] ?? STRATEGY_COLORS.NATIVE_INVERTER).ring,
-                        }}
-                      />
-                      <span className={`st-dot ${isLast && idx > 0 ? "st-dot-pulse" : ""}`} />
-                      <span
-                        className={`st-rail-seg st-rail-right ${isLast ? "st-rail-live" : ""}`}
-                        style={
-                          isLast
-                            ? undefined
-                            : { background: col.ring }
-                        }
-                      />
-                    </div>
-
-                    <div className="st-slot st-slot-bottom">
-                      {isTop ? markers : cardBody}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
-      </section>
+      {timelineSteps.length > 0 && timelineBounds ? (
+        <StrategyTimeline key={`timeline-${windowQuery}`} phases={timelineSteps} bounds={timelineBounds} events={timelineEvents}
+          colors={STRATEGY_COLORS} onZoom={setZoom} />
+      ) : (
+        <section className="card">
+          <h2 className="card-title">Timeline Strategie</h2>
+          <p className="card-sub">{decQuery.isPending ? "Caricamento…" : "Nessun intervallo registrato nella finestra selezionata."}</p>
+        </section>
+      )}
 
       <DecisionChart key={decisionParams} params={decisionParams} intervals={intervals}
         colors={STRATEGY_COLORS} onZoom={setZoom} onSelect={setSelectedId}

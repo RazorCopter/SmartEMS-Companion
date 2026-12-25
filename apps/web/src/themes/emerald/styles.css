@@ -2767,93 +2767,6 @@
 }
 
 
-/* Clean Event Chips inside Strategy Timeline Cards */
-.st-events-list {
-  margin-top: 8px;
-  padding-top: 8px;
-  border-top: 1px dashed rgba(148, 163, 184, 0.2);
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-
-.st-event-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 7px;
-  border-radius: 999px;
-  font-size: 11px;
-  line-height: 1.2;
-  background: rgba(15, 23, 42, 0.65);
-  border: 1px solid rgba(148, 163, 184, 0.22);
-  color: var(--text-secondary);
-  max-width: 220px;
-}
-
-.st-event-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  flex-shrink: 0;
-  background: #94a3b8;
-}
-
-.st-ev-ok .st-event-dot {
-  background: #10b981;
-}
-
-.st-ev-ok {
-  border-color: rgba(16, 185, 129, 0.34);
-  background: rgba(16, 185, 129, 0.1);
-}
-
-.st-ev-warn .st-event-dot {
-  background: #f59e0b;
-}
-
-.st-ev-warn {
-  border-color: rgba(245, 158, 11, 0.38);
-  background: rgba(245, 158, 11, 0.12);
-}
-
-.st-ev-info .st-event-dot {
-  background: #38bdf8;
-}
-
-.st-ev-info {
-  border-color: rgba(56, 189, 248, 0.34);
-  background: rgba(56, 189, 248, 0.1);
-}
-
-.st-event-time {
-  color: var(--text-muted);
-  font-size: 10.5px;
-  flex-shrink: 0;
-}
-
-.st-event-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.st-event-more {
-  border: 1px solid rgba(148, 163, 184, 0.25);
-  background: rgba(15, 23, 42, 0.5);
-  color: var(--text-muted);
-  border-radius: 999px;
-  padding: 2px 8px;
-  font-size: 10.5px;
-  cursor: pointer;
-}
-
-.st-event-more:hover {
-  color: var(--text-primary);
-  border-color: rgba(16, 185, 129, 0.45);
-}
-
-
 /* Collapsible Date Groups in Timeline Eventi */
 .ev-day-groups {
   display: grid;
@@ -2913,7 +2826,7 @@
   font-weight: 600;
   padding: 2px 7px;
   border-radius: 999px;
-  background: rgba(15, 23, 42, 0.7);
+  background: var(--bg-inset);
   border: 1px solid rgba(148, 163, 184, 0.24);
   color: var(--text-muted);
   white-space: nowrap;
@@ -2927,13 +2840,12 @@
 
 
 /* Animated live right rail segment for active strategy */
-.st-rail-live {
-  position: relative;
+.st-seg-live {
   overflow: hidden;
   background: color-mix(in srgb, var(--st-color, #10b981) 34%, transparent);
 }
 
-.st-rail-live::after {
+.st-seg-live::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -2957,10 +2869,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .st-rail-live {
-    background: var(--st-color, #10b981);
-  }
-  .st-rail-live::after {
+  .st-seg-live::after {
     animation: none;
     display: none;
   }

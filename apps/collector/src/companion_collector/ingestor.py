@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 import contextlib
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -11,7 +12,7 @@ from typing import Any
 import uuid
 
 from prometheus_client import Counter, Gauge
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import delete, event, func, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -114,6 +115,30 @@ class DeviceRuntimeState:
     needs_backfill: bool = False
 
 
+#: The devices row is one live status: only the fields in DEVICE_URGENT_FIELDS are worth a write of their own.
+DEVICE_WRITE_INTERVAL_S = 15.0
+DEVICE_URGENT_FIELDS = ("current_boot_id", "operating_mode", "firmware_version")
+
+#: The ESP32 repeats its Home Assistant inputs every few seconds: a row is stored when one changes,
+#: and once per interval anyway, so that a period without changes still shows its inputs.
+HA_INPUT_REFRESH_S = 3600.0
+#: They move at every message, or count messages, without the input being a new one.
+HA_INPUT_VOLATILE_FIELDS = frozenset({"age_s", "accepted", "rejected"})
+
+
+def _ha_input_signature(entry: dict[str, Any]) -> str:
+    ignored = set(HA_INPUT_VOLATILE_FIELDS)
+    if entry.get("timestamp"):
+        # MQTT carries a shortened copy of the data that REST returns in full: the timestamp identifies the input.
+        ignored.add("data")
+    return json.dumps({k: v for k, v in entry.items() if k not in ignored}, sort_keys=True, default=str)
+
+
+def _after_commit(session: AsyncSession, callback: Callable[[], None]) -> None:
+    """Runs the callback only if the session's transaction reaches the database."""
+    event.listen(session.sync_session, "after_commit", lambda _session: callback(), once=True)
+
+
 class IngestionEngine:
     """Stateless-friendly, idempotent ingestion pipeline for MQTT and REST snapshots."""
 
@@ -144,6 +169,10 @@ class IngestionEngine:
         # MQTT and REST feed decisions concurrently: strategy intervals need one writer at a time.
         self._decision_lock = asyncio.Lock()
         self._backfilled_at: list[datetime] = []
+        self._device_pending: dict[str, Any] = {}
+        self._device_saved: dict[str, Any] = {}
+        self._device_saved_at: float | None = None
+        self._ha_inputs_saved: dict[str, tuple[str, float]] = {}
 
     async def bootstrap_from_db(self) -> None:
         """Restores last known boot_id, seq, and uptime_ms on collector restart."""
@@ -153,6 +182,7 @@ class IngestionEngine:
                 self.state.boot_id = dev.current_boot_id
                 self.state.last_seq = dev.last_seq
                 self.state.last_uptime_ms = dev.last_uptime_ms
+                await self._resume_from_stored_decisions(session)
 
             last_tel = (
                 await session.execute(
@@ -187,6 +217,22 @@ class IngestionEngine:
                 )
             ).scalar_one_or_none()
             self.state.unreachable_active = last_unreachable == "TARGET_UNREACHABLE"
+
+    async def _resume_from_stored_decisions(self, session: AsyncSession) -> None:
+        """The devices row is written every few seconds: the decisions of the same boot may be ahead of it."""
+        if self.state.boot_id is None:
+            return
+        latest = (
+            await session.execute(
+                select(EmsDecision.seq, EmsDecision.uptime_ms, EmsDecision.boot_id)
+                .where(EmsDecision.device_id == self.device_id)
+                .order_by(EmsDecision.source_timestamp.desc(), EmsDecision.seq.desc())
+                .limit(1)
+            )
+        ).first()
+        if latest and latest.boot_id == self.state.boot_id and latest.seq > (self.state.last_seq or 0):
+            self.state.last_seq = latest.seq
+            self.state.last_uptime_ms = latest.uptime_ms
 
     def _topic_suffix(self, topic: str) -> str:
         prefix = f"{self.base_topic}/"
@@ -317,6 +363,8 @@ class IngestionEngine:
                 if await self._handle_decision(session, item, now, from_backfill=True):
                     inserted += 1
             await self._rebuild_strategy_intervals(session, self._backfilled_at)
+            if items:
+                await self._save_decision_position(session, self.state.boot_id, now)
             await session.commit()
         if inserted:
             await self._notify_live("ems/decision")
@@ -510,9 +558,37 @@ class IngestionEngine:
         if last_uptime_ms is not None:
             values["last_uptime_ms"] = last_uptime_ms
 
-        stmt = insert(Device).values(**values)
-        update_cols = {k: v for k, v in values.items() if k != "device_id"}
+        self._device_pending.update(values)
+        urgent = any(
+            key in values and values[key] != self._device_saved.get(key) for key in DEVICE_URGENT_FIELDS
+        )
+        now_mono = time.monotonic()
+        if (
+            not urgent
+            and self._device_saved_at is not None
+            and now_mono - self._device_saved_at < DEVICE_WRITE_INTERVAL_S
+        ):
+            return
+
+        row = dict(self._device_pending)
+        stmt = insert(Device).values(**row)
+        update_cols = {k: v for k, v in row.items() if k != "device_id"}
         await session.execute(stmt.on_conflict_do_update(index_elements=["device_id"], set_=update_cols))
+
+        def saved() -> None:
+            self._device_saved = row
+            self._device_saved_at = now_mono
+
+        _after_commit(session, saved)
+
+    async def _save_decision_position(self, session: AsyncSession, boot_id: str | None, now: datetime) -> None:
+        await self._upsert_device(
+            session,
+            boot_id=boot_id,
+            last_seq=self.state.last_seq,
+            last_uptime_ms=self.state.last_uptime_ms,
+            seen_at=now,
+        )
 
     async def _upsert_health(
         self, session: AsyncSession, component: str, status: str, detail: dict[str, Any], recorded_at: datetime
@@ -913,13 +989,9 @@ class IngestionEngine:
         if self.state.latest_decision_ts is None or src_ts >= self.state.latest_decision_ts:
             self.state.latest_decision, self.state.latest_decision_ts = dec, src_ts
 
-        await self._upsert_device(
-            session,
-            boot_id=boot_id,
-            last_seq=self.state.last_seq,
-            last_uptime_ms=self.state.last_uptime_ms,
-            seen_at=now,
-        )
+        if not from_backfill:
+            # A backfill saves its position once, after the whole batch.
+            await self._save_decision_position(session, boot_id, now)
 
         # If we already have a recent SEM snapshot, emit comparison point
         if inserted and not from_backfill and self.state.last_sem_snapshot is not None:
@@ -1360,7 +1432,7 @@ class IngestionEngine:
         )
         for kind in ("forecast_solar", "forecast_ratio", "weather", "load_profile", "heartbeat"):
             entry = data.get(kind)
-            if isinstance(entry, dict):
+            if isinstance(entry, dict) and self._ha_input_is_new(session, kind, entry):
                 session.add(
                     ExternalInput(
                         received_at=now,
@@ -1375,6 +1447,15 @@ class IngestionEngine:
                         payload_json=entry,
                     )
                 )
+
+    def _ha_input_is_new(self, session: AsyncSession, kind: str, entry: dict[str, Any]) -> bool:
+        signature = _ha_input_signature(entry)
+        now_mono = time.monotonic()
+        saved = self._ha_inputs_saved.get(kind)
+        if saved is not None and saved[0] == signature and now_mono - saved[1] < HA_INPUT_REFRESH_S:
+            return False
+        _after_commit(session, lambda: self._ha_inputs_saved.update({kind: (signature, now_mono)}))
+        return True
 
     async def _handle_external_input(
         self, session: AsyncSession, kind: str, data: dict[str, Any], now: datetime, *, retain: bool

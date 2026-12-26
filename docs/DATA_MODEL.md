@@ -4,14 +4,14 @@
 
 | Tabella | Tipo | Chiave / Deduplicazione | Retention predefinita |
 |---|---|---|---|
-| `devices` | Relazionale | `device_id` | Permanente |
+| `devices` | Relazionale | `device_id` | Ultimo stato (scritto al massimo ogni 15 s, subito se cambia avvio, modalità o firmware) |
 | `mqtt_messages` | Hypertable (`received_at`) | `(id, received_at)` | 30 giorni (compressa dopo 3g) |
 | `telemetry_samples` | Hypertable (`source_timestamp`) | `(device_id, source_timestamp, uptime_ms)` | 90 giorni (compressa dopo 7g) |
 | `energy_samples` | Hypertable (`bucket_start`) | `(bucket_start, device_id)` | Permanente |
-| `ems_decisions` | Hypertable (`source_timestamp`) | `(device_id, boot_id, seq, source_timestamp)` | Permanente (compressa dopo 14g) |
+| `ems_decisions` | Hypertable (`source_timestamp`) | `(device_id, boot_id, seq, source_timestamp)` | Permanente (compressa dopo 2g) |
 | `ems_events` | Relazionale | `id` | Permanente |
 | `ems_strategy_intervals` | Relazionale | `id` | Permanente |
-| `external_inputs` | Hypertable (`received_at`) | `(id, received_at)` | 90 giorni |
+| `external_inputs` | Hypertable (`received_at`) | `(id, received_at)` | 90 giorni (compressa dopo 7g). Gli input ripetuti in `system/ha_inputs` sono salvati quando cambiano, e comunque una volta all'ora |
 | `sem_comparisons` | Hypertable (`compared_at`) | `(compared_at, device_id)` | Permanente |
 | `configuration_revisions` | Relazionale | `id` | Permanente |
 | `system_health` | Relazionale | `(device_id, component)` | Ultimo stato |

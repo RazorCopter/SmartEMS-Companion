@@ -97,7 +97,7 @@ export function AnalysisPage() {
               <div className="kv-row"><span className="kv-label">Gap telemetria</span><span className="kv-val">{Math.round(dq.gap_seconds ?? 0)} s</span></div>
               <div className="kv-row"><span className="kv-label">Errori lettura Modbus (max)</span><span className="kv-val">{dq.max_modbus_errors ?? "—"}</span></div>
               <div className="kv-row"><span className="kv-label">Campioni con fault bus</span><span className="kv-val">{dq.fault_samples ?? 0}</span></div>
-              <div className="kv-row"><span className="kv-label">Input HA validi / scaduti</span><span className="kv-val">{dq.ha_valid_inputs ?? 0} / {dq.ha_stale_inputs ?? 0}</span></div>
+              <div className="kv-row"><span className="kv-label">Input HA registrati: validi / scaduti</span><span className="kv-val">{dq.ha_valid_inputs ?? 0} / {dq.ha_stale_inputs ?? 0}</span></div>
               <div className="kv-row"><span className="kv-label">Riavvii ESP / Gap sequenza</span><span className="kv-val">{dq.esp_reboots ?? 0} / {dq.decision_gaps ?? 0}</span></div>
             </article>
           </section>

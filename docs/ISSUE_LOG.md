@@ -36,6 +36,12 @@
 - Retention settings change the real TimescaleDB policies. Telemetry retention cannot go below 8 days.
 - The live WebSocket reconnects by itself.
 
+## Fixed in 2.7.1
+
+- Database writes: the REST backfill updated the single `devices` row once for each of the 256 decisions it re-read every 30 s. It is now written at most every 15 s, and at once when the boot, the operating mode or the firmware changes. After a restart the sequence resumes from the stored decisions.
+- Home Assistant inputs repeated in `system/ha_inputs` are stored when they change (and once an hour), not every 5 s. The input counters in the reports count stored rows, so they are lower than before.
+- `ems_decisions` is compressed after 2 days instead of 14.
+
 ## Fixed in 2.5.1
 
 - `Reattore`: each update that arrived during the opening left a copy of the moving line on the dial (two sibling elements shared a React key). The opening is now one radar beam with a trail: its first turn draws the day, then it slows down and keeps scanning.

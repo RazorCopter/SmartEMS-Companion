@@ -12,7 +12,7 @@
 | `afore/afore-ems/v1/config/state` | 30 s | `configuration_revisions`, `ems_events` | Policy configurata ESP32 |
 | `afore/afore-ems/v1/diagnostics` | 30 s | `system_health` (`esp32`), `devices` | RSSI, heap, PSRAM, reset_reason, reads/errors |
 | `afore/afore-ems/v1/system/manual` | 5 s | `system_health` (`aux1`) | `operating_mode=SHADOW`, `live_lock`, `aux1` |
-| `afore/afore-ems/v1/system/ha_inputs` | 5 s | `system_health` (`home_assistant`), `external_inputs` | Provenienza, età e scadenza input HA |
+| `afore/afore-ems/v1/system/ha_inputs` | 5 s | `system_health` (`home_assistant`), `external_inputs` | Provenienza, età e scadenza input HA. In `external_inputs` solo quando cambiano, e una volta all'ora |
 | `afore/afore-ems/v1/input/#` & `forecast/solar` | Evento / 5 min | `external_inputs` | `forecast_solar`, `forecast_ratio`, `weather`, `load_profile`, `heartbeat` |
 | `afore/afore-ems/v1/sem/#` | 30 s / cambio stato | `external_inputs`, `sem_comparisons` | Topic dedicato prodotto da HA (`deploy/ha/afore_companion_sem.yaml`) |
 

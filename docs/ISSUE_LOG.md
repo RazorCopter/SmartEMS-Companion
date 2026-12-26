@@ -36,6 +36,10 @@
 - Retention settings change the real TimescaleDB policies. Telemetry retention cannot go below 8 days.
 - The live WebSocket reconnects by itself.
 
+## Fixed in 2.7.2
+
+- `system_health`: an unchanged status is written every 10 to 60 s depending on the component, not at every message (`HEALTH_WRITE_POLICIES` in the collector). Status changes, faults, modes, switch states and errors are still written at once. `aux1` stays at 10 s because the dashboard shows "N/D" after 30 s; the live watts of the home loads are written every time.
+
 ## Fixed in 2.7.1
 
 - Database writes: the REST backfill updated the single `devices` row once for each of the 256 decisions it re-read every 30 s. It is now written at most every 15 s, and at once when the boot, the operating mode or the firmware changes. After a restart the sequence resumes from the stored decisions.

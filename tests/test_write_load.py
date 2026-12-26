@@ -8,7 +8,7 @@ from sqlalchemy import delete, event, func, select, text
 
 from companion_collector import ingestor as ingestor_module
 from companion_collector.ingestor import IngestionEngine
-from companion_db.models import Device, EmsDecision, EmsEvent, ExternalInput
+from companion_db.models import Device, EmsDecision, EmsEvent, ExternalInput, SystemHealth
 
 from test_fixes_db import T0, db, decision, live  # noqa: F401  (db is a fixture)
 
@@ -169,3 +169,128 @@ async def test_old_decisions_are_compressed_and_still_deduplicated(plant):
         stored = (await session.execute(
             select(func.count()).select_from(EmsDecision).where(EmsDecision.device_id == device))).scalar_one()
     assert stored == 21
+
+
+async def stored_health(factory, device, component) -> SystemHealth:
+    async with factory() as session:
+        return (await session.execute(select(SystemHealth).where(
+            SystemHealth.device_id == device, SystemHealth.component == component))).scalar_one()
+
+
+COMPONENTS = {*ingestor_module.HEALTH_WRITE_POLICIES, "home_loads"}
+
+
+@pytest.fixture
+def health_writes(plant):
+    factory, _, _ = plant
+    engine = factory.kw["bind"].sync_engine
+    writes = []
+
+    def count(_conn, _cursor, statement, parameters, *_):
+        if statement.startswith("INSERT INTO system_health"):
+            writes.append(next(p for p in parameters if p in COMPONENTS))
+
+    event.listen(engine, "before_cursor_execute", count)
+    yield writes
+    event.remove(engine, "before_cursor_execute", count)
+
+
+def manual(seconds: float, **extra) -> dict:
+    return {"operating_mode": "LIVE", "desired_mode": "LIVE", "runtime_state": "LIVE_ACTIVE", "live_lock": "NONE",
+            "aux1": "OFF", "fault_count_15m": 0, "modbus_write_count": int(seconds),
+            "timestamp": (T0 + timedelta(seconds=seconds)).isoformat(), **extra}
+
+
+def telemetry(seconds: float, **extra) -> dict:
+    return {"timestamp": (T0 + timedelta(seconds=seconds)).isoformat(), "time_valid": True, "time_source": "NTP",
+            "uptime_ms": int(seconds * 1000), "soc": 50, "grid_w": 0, "battery_w": 0, "pv_w": 0, "load_w": 0,
+            "reads": int(seconds), "errors": 0, "fault": False, "telemetry_valid": True, "mqtt": True, **extra}
+
+
+async def test_health_is_written_less_often_but_never_gets_stale(plant, clock, health_writes):
+    factory, device, _ = plant
+    ingestor = IngestionEngine(factory, device_id=device)
+    oldest = 0.0
+    for tick in range(60):  # five minutes of the ESP32's 5 s messages
+        seconds = tick * 5.03
+        await ingestor.ingest_rest_telemetry(telemetry(seconds))
+        await ingestor.ingest_rest_health_bundle(manual=manual(seconds))
+        row = await stored_health(factory, device, "aux1")
+        shown = ingestor_module.parse_utc_timestamp(row.detail_json["timestamp"])
+        oldest = max(oldest, (T0 + timedelta(seconds=seconds + 5.03) - shown).total_seconds())
+        clock.now += 5.03
+    counts = {name: health_writes.count(name) for name in set(health_writes)}
+    assert counts["modbus"] == counts["mqtt"] == counts["ntp"] == counts["database"] == 5
+    assert counts["aux1"] == 30
+    # Plus 10 s of page polling and 5 s for a lost message, it stays under the 30 s that turn it to "N/D".
+    assert oldest < 15
+
+
+async def test_health_changes_are_written_at_once(plant, clock, health_writes):
+    factory, device, _ = plant
+    ingestor = IngestionEngine(factory, device_id=device)
+    await ingestor.ingest_rest_health_bundle(manual=manual(0))
+    await ingestor.ingest_rest_telemetry(telemetry(0))
+    health_writes.clear()
+
+    for seconds, change in enumerate(
+        ({"aux1": "ON"}, {"runtime_state": "LIVE_FAILSAFE_HOLD"}, {"operating_mode": "SHADOW"}, {"live_lock": "FAULT"}), 1
+    ):
+        await ingestor.ingest_rest_health_bundle(manual=manual(seconds, **change))
+        detail = (await stored_health(factory, device, "aux1")).detail_json
+        assert all(detail[key] == value for key, value in change.items())
+    assert health_writes == ["aux1"] * 4
+
+    await ingestor.ingest_rest_telemetry(telemetry(5, fault=True))
+    assert (await stored_health(factory, device, "modbus")).status == "degraded"
+    await ingestor.ingest_rest_telemetry(telemetry(6, fault=False))
+    assert (await stored_health(factory, device, "modbus")).status == "online"
+    for status in ("offline", "online"):
+        await ingestor.ingest_mqtt_message("afore/afore-ems/v1/availability", status.encode())
+        assert (await stored_health(factory, device, "esp32")).status == status
+    await ingestor.update_component_health("esp32_sync", "degraded", {"errors": {"health": "timeout"}})
+    await ingestor.update_component_health("esp32_sync", "degraded", {"errors": {"config": "timeout"}})
+    assert (await stored_health(factory, device, "esp32_sync")).detail_json == {"errors": {"config": "timeout"}}
+
+
+async def test_partial_and_live_details(plant, clock, health_writes):
+    factory, device, _ = plant
+    ingestor = IngestionEngine(factory, device_id=device)
+    # Two sources describe the broker with different details: only the status matters.
+    await ingestor.update_component_health("mqtt", "online", {"host": "broker"})
+    await ingestor.update_component_health("mqtt", "online", {"broker_connected": True})
+    assert health_writes == ["mqtt"]
+
+    def inputs(age: int, stamp: str = "2026-12-10T10:00:00+00:00", status: str = "valid") -> dict:
+        return {"ha_online": True, "weather": {"status": status, "age_s": age, "timestamp": stamp, "data": {"fog": False}}}
+
+    health_writes.clear()
+    await ingestor.ingest_rest_health_bundle(ha_inputs=inputs(1))
+    await ingestor.ingest_rest_health_bundle(ha_inputs=inputs(6))
+    await ingestor.ingest_rest_health_bundle(ha_inputs=inputs(1, stamp="2026-12-10T10:05:00+00:00"))
+    await ingestor.ingest_rest_health_bundle(ha_inputs=inputs(900, stamp="2026-12-10T10:05:00+00:00", status="stale"))
+    assert health_writes.count("home_assistant") == 3
+
+    health_writes.clear()
+    heater = {"mode": "auto", "phase": "HEATING", "switch_on": True, "power_w": 1490, "today": {"kwh": 1.0}}
+    await ingestor.update_component_health("water_heater", "online", heater)
+    clock.now += 5
+    await ingestor.update_component_health("water_heater", "online", {**heater, "today": {"kwh": 1.1}})
+    await ingestor.update_component_health("water_heater", "online", {**heater, "switch_on": False})
+    clock.now += 15
+    await ingestor.update_component_health("water_heater", "online", {**heater, "switch_on": False, "today": {"kwh": 1.2}})
+    assert health_writes == ["water_heater"] * 3
+    # Live watts of the home loads: always written.
+    for watts in (100, 101):
+        await ingestor.update_component_health("home_loads", "online", {"tv": watts})
+    assert health_writes.count("home_loads") == 2
+
+
+async def test_failed_health_write_is_retried(plant, clock):
+    factory, device, _ = plant
+    ingestor = IngestionEngine(factory, device_id=device)
+    async with factory() as session:
+        await ingestor._upsert_health(session, "aux1", "online", manual(0), T0)
+        await session.rollback()
+    await ingestor.ingest_rest_health_bundle(manual=manual(1))
+    assert (await stored_health(factory, device, "aux1")).status == "off"

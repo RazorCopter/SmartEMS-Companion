@@ -126,6 +126,60 @@ HA_INPUT_REFRESH_S = 3600.0
 HA_INPUT_VOLATILE_FIELDS = frozenset({"age_s", "accepted", "rejected"})
 
 
+@dataclass(frozen=True)
+class HealthWritePolicy:
+    """How long an unchanged component status may wait, and the details that never wait."""
+
+    interval_s: float
+    urgent: tuple[str, ...] = ()
+
+
+#: Status changes are always written at once. A component that is not listed is written every time.
+HEALTH_WRITE_POLICIES: dict[str, HealthWritePolicy] = {
+    # The dashboard shows "N/D" when this status is older than 30 s: message, polling and one lost message must fit.
+    "aux1": HealthWritePolicy(
+        10.0,
+        ("aux1", "operating_mode", "desired_mode", "runtime_state", "live_lock", "fault_count_15m",
+         "last_aux_origin", "last_aux_action", "last_aux_reason", "physical_feedback"),
+    ),
+    # Stale after 60 s in the dashboard; a restart resumes its daily counters from the stored row.
+    "water_heater": HealthWritePolicy(
+        15.0,
+        ("mode", "phase", "topic", "candidates", "available", "switch_on", "full", "command_failed", "override",
+         "override_done", "thresholds"),
+    ),
+    # Resource gauges.
+    "esp32": HealthWritePolicy(30.0, ("firmware", "mode", "reset_reason")),
+    "collector": HealthWritePolicy(30.0),
+    # Read for their status only, with no expiry.
+    "home_assistant": HealthWritePolicy(60.0, ("forecast_solar", "forecast_ratio", "weather", "load_profile")),
+    "esp32_sync": HealthWritePolicy(60.0, ("errors",)),
+    "modbus": HealthWritePolicy(60.0, ("fault",)),
+    "mqtt": HealthWritePolicy(60.0),
+    "ntp": HealthWritePolicy(60.0),
+    "database": HealthWritePolicy(60.0),
+}
+
+
+@dataclass
+class SavedHealth:
+    status: str
+    urgent: dict[str, Any]
+    saved_at: float
+
+
+def _urgent_health_details(policy: HealthWritePolicy, detail: dict[str, Any]) -> dict[str, Any]:
+    """The urgent details present in this message: the same component can be reported by partial messages."""
+    found: dict[str, Any] = {}
+    for key in policy.urgent:
+        if key in detail:
+            value = detail[key]
+            if isinstance(value, dict) and "age_s" in value:  # a Home Assistant input
+                value = {k: value.get(k) for k in ("status", "timestamp")}
+            found[key] = value
+    return found
+
+
 def _ha_input_signature(entry: dict[str, Any]) -> str:
     ignored = set(HA_INPUT_VOLATILE_FIELDS)
     if entry.get("timestamp"):
@@ -173,6 +227,7 @@ class IngestionEngine:
         self._device_saved: dict[str, Any] = {}
         self._device_saved_at: float | None = None
         self._ha_inputs_saved: dict[str, tuple[str, float]] = {}
+        self._health_saved: dict[str, SavedHealth] = {}
 
     async def bootstrap_from_db(self) -> None:
         """Restores last known boot_id, seq, and uptime_ms on collector restart."""
@@ -593,6 +648,21 @@ class IngestionEngine:
     async def _upsert_health(
         self, session: AsyncSession, component: str, status: str, detail: dict[str, Any], recorded_at: datetime
     ) -> None:
+        policy = HEALTH_WRITE_POLICIES.get(component)
+        if policy is not None:
+            urgent = _urgent_health_details(policy, detail)
+            saved = self._health_saved.get(component)
+            now_mono = time.monotonic()
+            if (
+                saved is not None
+                and saved.status == status
+                and now_mono - saved.saved_at < policy.interval_s
+                and all(key in saved.urgent and saved.urgent[key] == value for key, value in urgent.items())
+            ):
+                return
+            entry = SavedHealth(status, {**(saved.urgent if saved else {}), **urgent}, now_mono)
+            _after_commit(session, lambda: self._health_saved.update({component: entry}))
+
         stmt = insert(SystemHealth).values(
             device_id=self.device_id,
             component=component,

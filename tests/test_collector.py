@@ -136,9 +136,12 @@ async def test_mqtt_offline_grace_suppresses_short_blips_and_emits_after_grace()
     import asyncio
     from unittest.mock import AsyncMock
 
+    from sqlalchemy.orm import Session
+
     class DummySession:
         def __init__(self) -> None:
             self.added: list[object] = []
+            self.sync_session = Session()
 
         def add(self, obj: object) -> None:
             self.added.append(obj)
